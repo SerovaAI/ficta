@@ -77,23 +77,23 @@
   "dependencies": {
     "@clack/prompts": "^1.9.0",
     "@hono/node-server": "^2.1.11",
-    "@orpc/openapi": "1.16.4",
-    "@orpc/server": "1.16.4",
+    "@orpc/openapi": "1.17.3",
+    "@orpc/server": "1.17.3",
     "@serovaai/ficta-contract": "workspace:^",
     "@serovaai/ficta-engine": "workspace:^",
     "@serovaai/ficta-protocol": "workspace:^",
-    "hono": "^4.13.20",
+    "hono": "^4.13.23",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
     "smol-toml": "^1.9.1",
-    "undici": "^8.13.1"
+    "undici": "^8.14.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@typesafe-ai/sdk": "0.7.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.23.5 || ^24.22.3 || >=26.13.1"

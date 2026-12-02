@@ -146,18 +146,16 @@ export function isRegistryReloadError(value) {
 
 /** @param {unknown} value */
 export function isManagedRegistryFile(value) {
-  if (
-    !(
-      isRecord(value) &&
-      value.schema === FICTA_MANAGED_REGISTRY_SCHEMA &&
-      isRegistryRevision(value.revision) &&
-      typeof value.generatedBy === "string" &&
-      value.generatedBy.length > 0 &&
-      isIsoTimestamp(value.generatedAt) &&
-      Array.isArray(value.entries) &&
-      value.entries.every(isManagedRegistryEntry)
-    )
-  )
+  if (!(
+    isRecord(value) &&
+    value.schema === FICTA_MANAGED_REGISTRY_SCHEMA &&
+    isRegistryRevision(value.revision) &&
+    typeof value.generatedBy === "string" &&
+    value.generatedBy.length > 0 &&
+    isIsoTimestamp(value.generatedAt) &&
+    Array.isArray(value.entries) &&
+    value.entries.every(isManagedRegistryEntry)
+  ))
     return false;
 
   const ids = new Set();
