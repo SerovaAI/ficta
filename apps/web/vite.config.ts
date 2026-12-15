@@ -14,7 +14,7 @@ export default defineConfig({
   },
   plugins: [
     // Targets Cloudflare Workers: runs the SSR environment under workerd in dev, and produces a
-    // Worker + static assets bundle on build (deployed via wrangler). Reads wrangler.jsonc.
+    // Worker + static assets bundle on build (deployed via cf). Reads cloudflare.config.ts.
     cloudflare({ viteEnvironment: { name: "ssr" } }),
     tanstackStart(),
     // React's Vite plugin must come after TanStack Start's plugin.

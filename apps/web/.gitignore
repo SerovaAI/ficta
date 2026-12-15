@@ -1,4 +1,5 @@
-# Cloudflare / wrangler local state + build output.
+# Cloudflare local state, generated types, and build output.
+.cloudflare/
 .wrangler/
 dist/
 .tanstack
