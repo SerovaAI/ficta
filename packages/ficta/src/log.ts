@@ -119,6 +119,11 @@ export async function logResponse(args: {
   const captureRawBodies = args.captureRawBodies ?? cfg.logBodies;
   let raw = args.body ?? "";
   let bodyTruncated = false;
+  if (!args.stream && raw) {
+    const capped = truncateUtf8(raw, cfg.logMaxBytes);
+    raw = capped.text;
+    bodyTruncated = capped.truncated;
+  }
   if (args.stream) {
     const reader = args.stream.getReader();
     const decoder = new TextDecoder();
@@ -253,12 +258,15 @@ export function writeRestoreMeta(
  */
 export function writeRestoredBody(n: number, body: string, captureRawBodies = cfg.logBodies): void {
   if (!captureRawBodies || !body) return;
+  writeCaptureFile(`res-${pad(n)}.restored.txt`, truncateUtf8(body, cfg.logMaxBytes).text);
+}
+
+/** Cap a string at `maxBytes` UTF-8 bytes without splitting a multibyte character or surrogate pair. */
+function truncateUtf8(body: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (byteLen(body) <= maxBytes) return { text: body, truncated: false };
   // encodeInto stops before a partial UTF-8 character and reports UTF-16 units consumed.
-  const raw =
-    byteLen(body) > cfg.logMaxBytes
-      ? body.slice(0, new TextEncoder().encodeInto(body, new Uint8Array(cfg.logMaxBytes)).read)
-      : body;
-  writeCaptureFile(`res-${pad(n)}.restored.txt`, raw);
+  const { read } = new TextEncoder().encodeInto(body, new Uint8Array(maxBytes));
+  return { text: body.slice(0, read), truncated: true };
 }
 
 /**

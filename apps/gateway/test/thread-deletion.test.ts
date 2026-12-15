@@ -180,6 +180,20 @@ describe("thread deletion scheduler", () => {
     expect(second).not.toHaveBeenCalled();
   });
 
+  it("clears a visible error when a new deletion is scheduled so a later success does not resurface it", async () => {
+    showThreadDeletionError("A failed");
+    expect(getThreadDeletionNotice()).toEqual({ kind: "error", message: "A failed" });
+
+    const commit = vi.fn();
+    scheduleThreadDeletion("a", commit, { notice: { title: "A" } });
+    expect(getThreadDeletionNotice()).toMatchObject({ kind: "pending", id: "a" });
+
+    vi.advanceTimersByTime(THREAD_DELETION_UNDO_DELAY_MS);
+    await settlePromises();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(getThreadDeletionNotice()).toBeNull();
+  });
+
   it("flushes a pending deletion and clears its notice", async () => {
     const commit = vi.fn();
 

@@ -88,6 +88,9 @@ export function scheduleThreadDeletion(
 ): void {
   const delayMs = typeof options === "number" ? options : (options.delayMs ?? THREAD_DELETION_UNDO_DELAY_MS);
   const noticeInput = typeof options === "number" ? undefined : options.notice;
+  // Clear an already-visible error when the user starts a new delete; preserve an unseen error
+  // that was deferred behind a live pending deletion.
+  if (!notice && !pending && deletionError) deletionError = null;
   flushThreadDeletion();
   addHiddenThreadDeletionId(id);
   const expiresAt = Date.now() + delayMs;
