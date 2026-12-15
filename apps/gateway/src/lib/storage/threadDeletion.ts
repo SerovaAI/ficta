@@ -1,5 +1,3 @@
-import type { ThreadSummary } from "./types";
-
 /**
  * Deferred thread deletion so the UI can offer a real Undo. The destructive server call is held for a
  * grace window instead of firing on click; Undo cancels it, and anything that ends the window early
@@ -19,7 +17,6 @@ export type ThreadDeletionNotice =
       kind: "pending";
       id: string;
       title: string;
-      previous: ThreadSummary[] | undefined;
       wasActive: boolean;
       expiresAt: number;
       recoveryDays?: number;
@@ -31,7 +28,6 @@ export type ThreadDeletionNotice =
 
 type ThreadDeletionNoticeInput = {
   title: string;
-  previous?: ThreadSummary[];
   wasActive?: boolean;
   recoveryDays?: number;
 };
@@ -44,7 +40,8 @@ type ScheduleThreadDeletionOptions =
     };
 
 let pending: PendingDeletion | null = null;
-let notice: ThreadDeletionNotice | null = null;
+let notice: Extract<ThreadDeletionNotice, { kind: "pending" }> | null = null;
+let deletionError: Extract<ThreadDeletionNotice, { kind: "error" }> | null = null;
 const hiddenThreadDeletionIds = new Set<string>();
 let hiddenThreadDeletionIdsSnapshot: readonly string[] = [];
 const listeners = new Set<() => void>();
@@ -60,7 +57,8 @@ export function threadDeletionDisclosure(recoveryDays?: number): { headline: str
 }
 
 export function getThreadDeletionNotice(): ThreadDeletionNotice | null {
-  return notice;
+  // A late failure must never displace a live Undo. Show it when the window closes.
+  return notice ?? deletionError;
 }
 
 export function getHiddenThreadDeletionIds(): readonly string[] {
@@ -73,11 +71,13 @@ export function subscribeThreadDeletionNotice(listener: () => void): () => void 
 }
 
 export function showThreadDeletionError(message: string): void {
-  setNotice({ kind: "error", message });
+  deletionError = { kind: "error", message };
+  notifyListeners();
 }
 
 export function clearThreadDeletionNotice(): void {
-  setNotice(null);
+  deletionError = null;
+  notifyListeners();
 }
 
 /** Schedule `commit` to run after `delayMs`. Any earlier pending deletion is flushed immediately first. */
@@ -88,6 +88,9 @@ export function scheduleThreadDeletion(
 ): void {
   const delayMs = typeof options === "number" ? options : (options.delayMs ?? THREAD_DELETION_UNDO_DELAY_MS);
   const noticeInput = typeof options === "number" ? undefined : options.notice;
+  // Clear an already-visible error when the user starts a new delete; preserve an unseen error
+  // that was deferred behind a live pending deletion.
+  if (!notice && !pending && deletionError) deletionError = null;
   flushThreadDeletion();
   addHiddenThreadDeletionId(id);
   const expiresAt = Date.now() + delayMs;
@@ -103,7 +106,6 @@ export function scheduleThreadDeletion(
           kind: "pending",
           id,
           title: noticeInput.title,
-          previous: noticeInput.previous,
           wasActive: noticeInput.wasActive ?? false,
           expiresAt,
           recoveryDays: noticeInput.recoveryDays,
@@ -132,7 +134,7 @@ export function flushThreadDeletion(): void {
   runThreadDeletionCommit(id, commit);
 }
 
-function setNotice(next: ThreadDeletionNotice | null): void {
+function setNotice(next: typeof notice): void {
   notice = next;
   notifyListeners();
 }

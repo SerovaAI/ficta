@@ -119,6 +119,11 @@ export async function logResponse(args: {
   const captureRawBodies = args.captureRawBodies ?? cfg.logBodies;
   let raw = args.body ?? "";
   let bodyTruncated = false;
+  if (!args.stream && raw) {
+    const capped = truncateUtf8(raw, cfg.logMaxBytes);
+    raw = capped.text;
+    bodyTruncated = capped.truncated;
+  }
   if (args.stream) {
     const reader = args.stream.getReader();
     const decoder = new TextDecoder();
@@ -136,7 +141,7 @@ export async function logResponse(args: {
         }
 
         if (value.byteLength > remaining) {
-          raw += decoder.decode(value.slice(0, remaining));
+          raw += decoder.decode(value.subarray(0, remaining), { stream: true });
           loggedBytes += remaining;
           bodyTruncated = true;
           await reader.cancel();
@@ -253,8 +258,15 @@ export function writeRestoreMeta(
  */
 export function writeRestoredBody(n: number, body: string, captureRawBodies = cfg.logBodies): void {
   if (!captureRawBodies || !body) return;
-  const raw = byteLen(body) > cfg.logMaxBytes ? body.slice(0, cfg.logMaxBytes) : body;
-  writeCaptureFile(`res-${pad(n)}.restored.txt`, raw);
+  writeCaptureFile(`res-${pad(n)}.restored.txt`, truncateUtf8(body, cfg.logMaxBytes).text);
+}
+
+/** Cap a string at `maxBytes` UTF-8 bytes without splitting a multibyte character or surrogate pair. */
+function truncateUtf8(body: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (byteLen(body) <= maxBytes) return { text: body, truncated: false };
+  // encodeInto stops before a partial UTF-8 character and reports UTF-16 units consumed.
+  const { read } = new TextEncoder().encodeInto(body, new Uint8Array(maxBytes));
+  return { text: body.slice(0, read), truncated: true };
 }
 
 /**
@@ -292,7 +304,7 @@ export function restoredBodyTap(
         return;
       }
       if (chunk.byteLength > remaining) {
-        raw += decoder.decode(chunk.slice(0, remaining));
+        raw += decoder.decode(chunk.subarray(0, remaining), { stream: true });
         bytes += remaining;
         truncated = true;
         return;

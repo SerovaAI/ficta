@@ -6,20 +6,10 @@ import {
   getHiddenThreadDeletionIds,
   getThreadDeletionNotice,
   scheduleThreadDeletion,
+  showThreadDeletionError,
   THREAD_DELETION_UNDO_DELAY_MS,
   threadDeletionDisclosure,
 } from "../src/lib/storage/threadDeletion";
-import type { ThreadSummary } from "../src/lib/storage/types";
-
-const previousThreads: ThreadSummary[] = [
-  {
-    id: "thread-1",
-    title: "Deleted chat",
-    traceEnabled: false,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  },
-];
 
 describe("thread deletion scheduler", () => {
   beforeEach(() => {
@@ -37,7 +27,7 @@ describe("thread deletion scheduler", () => {
     const commit = vi.fn();
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true, recoveryDays: 30 },
+      notice: { title: "Deleted chat", wasActive: true, recoveryDays: 30 },
     });
 
     const notice = getThreadDeletionNotice();
@@ -45,7 +35,6 @@ describe("thread deletion scheduler", () => {
       kind: "pending",
       id: "thread-1",
       title: "Deleted chat",
-      previous: previousThreads,
       wasActive: true,
       recoveryDays: 30,
     });
@@ -68,7 +57,7 @@ describe("thread deletion scheduler", () => {
     const commit = vi.fn();
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true },
+      notice: { title: "Deleted chat", wasActive: true },
     });
 
     vi.advanceTimersByTime(THREAD_DELETION_UNDO_DELAY_MS - 1);
@@ -88,7 +77,7 @@ describe("thread deletion scheduler", () => {
     const commit = vi.fn();
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true },
+      notice: { title: "Deleted chat", wasActive: true },
     });
 
     expect(cancelThreadDeletion("thread-2")).toBe(false);
@@ -112,7 +101,7 @@ describe("thread deletion scheduler", () => {
     );
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true },
+      notice: { title: "Deleted chat", wasActive: true },
     });
 
     vi.advanceTimersByTime(THREAD_DELETION_UNDO_DELAY_MS);
@@ -129,7 +118,7 @@ describe("thread deletion scheduler", () => {
     const commit = vi.fn(() => Promise.reject(new Error("delete failed")));
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true },
+      notice: { title: "Deleted chat", wasActive: true },
     });
 
     vi.advanceTimersByTime(THREAD_DELETION_UNDO_DELAY_MS);
@@ -151,10 +140,10 @@ describe("thread deletion scheduler", () => {
     const secondCommit = vi.fn();
 
     scheduleThreadDeletion("thread-1", firstCommit, {
-      notice: { title: "First chat", previous: previousThreads, wasActive: false },
+      notice: { title: "First chat", wasActive: false },
     });
     scheduleThreadDeletion("thread-2", secondCommit, {
-      notice: { title: "Second chat", previous: previousThreads, wasActive: false },
+      notice: { title: "Second chat", wasActive: false },
     });
 
     expect(firstCommit).toHaveBeenCalledTimes(1);
@@ -172,11 +161,44 @@ describe("thread deletion scheduler", () => {
     expect(secondCommit).not.toHaveBeenCalled();
   });
 
+  it("preserves Undo when an earlier deletion fails and surfaces the error afterwards", async () => {
+    const second = vi.fn();
+    scheduleThreadDeletion(
+      "a",
+      async () => {
+        await Promise.resolve();
+        showThreadDeletionError("A failed");
+      },
+      { notice: { title: "A" } },
+    );
+    scheduleThreadDeletion("b", second, { notice: { title: "B" } });
+    await settlePromises();
+    expect(getThreadDeletionNotice()).toMatchObject({ kind: "pending", id: "b" });
+    expect(cancelThreadDeletion("b")).toBe(true);
+    expect(getThreadDeletionNotice()).toEqual({ kind: "error", message: "A failed" });
+    vi.runAllTimers();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("clears a visible error when a new deletion is scheduled so a later success does not resurface it", async () => {
+    showThreadDeletionError("A failed");
+    expect(getThreadDeletionNotice()).toEqual({ kind: "error", message: "A failed" });
+
+    const commit = vi.fn();
+    scheduleThreadDeletion("a", commit, { notice: { title: "A" } });
+    expect(getThreadDeletionNotice()).toMatchObject({ kind: "pending", id: "a" });
+
+    vi.advanceTimersByTime(THREAD_DELETION_UNDO_DELAY_MS);
+    await settlePromises();
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(getThreadDeletionNotice()).toBeNull();
+  });
+
   it("flushes a pending deletion and clears its notice", async () => {
     const commit = vi.fn();
 
     scheduleThreadDeletion("thread-1", commit, {
-      notice: { title: "Deleted chat", previous: previousThreads, wasActive: true },
+      notice: { title: "Deleted chat", wasActive: true },
     });
 
     flushThreadDeletion();

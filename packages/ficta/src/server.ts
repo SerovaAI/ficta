@@ -1219,11 +1219,16 @@ async function forwardUpstream(
   const { n, requestModel, bodyToSend } = prepared;
   let upstream: Response;
   try {
-    upstream = await fetchUpstream(routed.target, { method, headers, body: bodyToSend }, { reqId: n });
+    upstream = await fetchUpstream(
+      routed.target,
+      { method, headers, body: bodyToSend, signal: c.req.raw.signal },
+      { reqId: n },
+    );
   } catch (err) {
     const diagnostic = upstreamErrorDiagnostic(err);
     const message = formatUpstreamError(diagnostic);
-    log.error({ reqId: n, err: diagnostic }, `✗ upstream fetch failed: ${message}`);
+    if (c.req.raw.signal.aborted) log.debug({ reqId: n }, "Client disconnected before upstream headers");
+    else log.error({ reqId: n, err: diagnostic }, `✗ upstream fetch failed: ${message}`);
     writeProtectionTraceAudit(n, traceRedactions, scope, "upstream-error", captureTraceAudit);
     egressEvidence?.finish("upstream_error", requestModel);
     return c.json({ error: { type: "ficta_upstream_error", message, diagnostic } }, 502);
@@ -1310,7 +1315,16 @@ async function restoreUpstreamResponse(
     if (isJsonContentType(contentType)) {
       // Buffer + JSON-aware restore so a restored value with JSON-special chars stays escaped.
       // Non-streaming JSON bodies are bounded, so giving up streaming here costs nothing.
-      const text = await new Response(toClient).text();
+      let text: string;
+      try {
+        text = await new Response(toClient).text();
+      } catch (err) {
+        if (req.c.req.raw.signal.aborted) {
+          log.debug({ reqId: n }, "Client disconnected before buffered JSON response completed");
+          return new Response(null, { status: 499 });
+        }
+        throw err;
+      }
       const restored = restoreBufferedBody(scope, wire, contentType, text, restoreHighlightOptions);
       logRestore();
       writeRestoredBody(n, restored, captureRawBodies);
@@ -1330,7 +1344,16 @@ async function restoreUpstreamResponse(
     );
   }
 
-  const body = await upstreamRes.text();
+  let body: string;
+  try {
+    body = await upstreamRes.text();
+  } catch (err) {
+    if (req.c.req.raw.signal.aborted) {
+      log.debug({ reqId: n }, "Client disconnected before buffered response completed");
+      return new Response(null, { status: 499 });
+    }
+    throw err;
+  }
   void logResponse({ n, path: url.pathname, status: upstreamRes.status, contentType, body, captureRawBodies }).catch(
     logResponseFailed(n),
   );

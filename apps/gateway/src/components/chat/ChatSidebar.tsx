@@ -107,11 +107,9 @@ export function ChatSidebar({
     event.stopPropagation();
     const id = thread.id;
     const wasActive = id === activeThreadId;
-    const previous = queryClient.getQueryData<ThreadSummary[]>(threadKeys.all);
     const title = truncateTitle(thread.title);
 
-    // Optimistically remove the row and, if it's the open conversation, leave its now-orphaned view.
-    queryClient.setQueryData<ThreadSummary[]>(threadKeys.all, (current) => current?.filter((t) => t.id !== id) ?? []);
+    // The scheduler hides the row until commit settles. Undo never rewinds the shared cache.
     if (wasActive) navigate({ to: "/" });
 
     // Defer the destructive server call so Undo can cancel it outright (see threadDeletion.ts).
@@ -120,15 +118,15 @@ export function ChatSidebar({
       async () => {
         try {
           await deleteThread({ data: { threadId: id } });
+          queryClient.setQueryData<ThreadSummary[]>(threadKeys.all, (current) => current?.filter((t) => t.id !== id));
           await queryClient.invalidateQueries({ queryKey: threadKeys.all });
         } catch {
-          queryClient.setQueryData(threadKeys.all, previous);
           showThreadDeletionError("Couldn't delete that chat. It's back in your history.");
         }
       },
       {
         delayMs: THREAD_DELETION_UNDO_DELAY_MS,
-        notice: { title, previous, wasActive, recoveryDays: instance.deletedThreadRecoveryDays },
+        notice: { title, wasActive, recoveryDays: instance.deletedThreadRecoveryDays },
       },
     );
   };
@@ -136,7 +134,6 @@ export function ChatSidebar({
   const undoDelete = () => {
     if (deletionNotice?.kind !== "pending") return;
     if (!cancelThreadDeletion(deletionNotice.id)) return;
-    queryClient.setQueryData(threadKeys.all, deletionNotice.previous);
     if (deletionNotice.wasActive) navigate({ to: "/chat/$threadId", params: { threadId: deletionNotice.id } });
   };
 
