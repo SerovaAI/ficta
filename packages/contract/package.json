@@ -53,8 +53,8 @@
   "devDependencies": {
     "@orpc/openapi": "1.17.3",
     "@orpc/zod": "1.17.3",
-    "@types/node": "^26.6.11",
-    "oxfmt": "^0.81.0",
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.82.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },

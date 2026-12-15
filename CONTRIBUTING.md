@@ -10,8 +10,9 @@ Every user-facing change to a published package needs a changeset (`pnpm changes
 
 ## Development
 
-The monorepo toolchain requires Node.js 26.13.1 or newer within Node 26 (root `engines`). The published
-packages support Node.js `^22.23.5 || ^24.22.3 || >=26.13.1`.
+The monorepo toolchain requires Node.js 26.13.1 or newer within Node 26 (root `engines`); development and
+CI use the version pinned in [`.node-version`](.node-version) (26.15.0), which fnm, mise and nodenv pick
+up. The published packages support Node.js `^22.23.5 || ^24.22.3 || >=26.13.1`.
 
 ```sh
 pnpm install
