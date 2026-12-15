@@ -146,9 +146,12 @@ have pointed at that vendor:
 
 Audit with `claude mcp list` and treat every non-stdio entry as an egress destination in its own
 right. This is the same shape of gap as [remote control](#remote-control-is-out-of-scope): a channel
-carrying the same material ficta just protected, over a wire ficta has no reader for. Routing it
-through the proxy would not help — a redactor would need per-server schema knowledge, and MCP tool
-arguments are arbitrary vendor-defined shapes.
+carrying the same material ficta just protected, over a wire ficta has no reader for. ficta's proxy
+sits behind the model API base URL, not `HTTPS_PROXY`, so MCP clients never send their traffic
+through it. A general egress proxy can still help here: matching exact known values anywhere in a
+request's URL, headers or body needs no knowledge of the server's schema, so such a proxy can flag or
+block a request that carries one. Rewriting values safely is harder, because MCP tool arguments are
+arbitrary vendor-defined shapes and a substituted placeholder can break the call.
 
 ## Cross-session messages leave through Anthropic
 
@@ -297,6 +300,9 @@ For stronger isolation, combine ficta with:
 
 - a restricted workspace/filesystem sandbox;
 - an outbound network allowlist or container-level egress policy;
+- a content-aware egress proxy that checks the agent's non-model HTTP traffic (tool commands, web
+  fetches, remote MCP servers) for known secret values, as a complement to an allowlist rather
+  than a replacement — clients that ignore the proxy setting bypass it;
 - strict coding-agent tool permissions; and
 - normal secret hygiene: don't put real secrets in filenames, prompts, docs, screenshots, or public logs.
 
