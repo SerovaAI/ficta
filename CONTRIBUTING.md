@@ -25,7 +25,7 @@ pnpm sidecars:down
 pnpm sidecars:check  # check upstream image digests; add --openmed to include OpenMed
 pnpm sidecars:update # upgrade Presidio pin, rebuild and recreate; add --openmed if used
 pnpm check:with-sidecars # alias for pnpm check
-pnpm check           # advisory sidecar version check, static checks, type checks, and tests
+pnpm check           # sidecar version check, static checks, type checks, and tests
 pnpm build
 ```
 
@@ -33,9 +33,10 @@ pnpm build
 whether Presidio's checked-in base digest differs from the latest stable upstream release tag, and whether the local
 converter's recorded Python base (falling back to the cached base for older images) and optionally
 OpenMed differ from their configured registry references.
-Updates are informational; registry/Docker errors fail the standalone command. `pnpm check` starts
-with this check in advisory mode: updates are reported, and unavailable Docker or registry access
-produces a warning without failing the checks. It never updates or restarts sidecars.
+An available update fails the command, as do registry/Docker errors. `pnpm check` starts with this
+check in advisory mode: an available update still fails it locally (run `pnpm sidecars:update`), but
+in CI (`CI` set) it is only a warning annotation, and unavailable Docker or registry access produces
+a warning without failing the checks. It never updates or restarts sidecars.
 `pnpm check:with-sidecars` is an alias for `pnpm check`. Lint, formatting, test, and workspace check
 failures still fail normally.
 

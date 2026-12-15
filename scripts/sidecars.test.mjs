@@ -3,7 +3,15 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseArgs, remoteDigest, runSidecars, runCli, releaseTag, sourceFingerprint } from "./sidecars.mjs";
+import {
+  parseArgs,
+  remoteDigest,
+  runSidecars,
+  runCli,
+  releaseTag,
+  sourceFingerprint,
+  SidecarUpdatesAvailable,
+} from "./sidecars.mjs";
 
 const oldDigest = `sha256:${"a".repeat(64)}`;
 const newDigest = `sha256:${"b".repeat(64)}`;
@@ -73,7 +81,11 @@ test("digest parsing ignores child manifests and rejects malformed responses", (
 
 test("check reports updates without writing files, pulling, or restarting", async () => {
   const f = fixture({ current: newDigest });
-  await runSidecars({ action: "check", openmed: false }, f.dependencies);
+  await assert.rejects(
+    runSidecars({ action: "check", openmed: false }, f.dependencies),
+    (error) =>
+      error instanceof SidecarUpdatesAvailable && /Presidio base\. Run pnpm sidecars:update\./.test(error.message),
+  );
   assert.equal(f.writes.length, 0);
   assert.ok(f.calls.every((args) => ["buildx", "image"].includes(args[0])));
   assert.ok(f.logs.some((line) => line.startsWith("Presidio base: update available")));
@@ -110,14 +122,36 @@ for (const failAt of ["imagetools", "build", "pull"]) {
   });
 }
 
-test("advisory check reports updates without failing or mutating", async () => {
+test("advisory check fails locally on an available update without mutating", async () => {
   const f = fixture();
   const warnings = [];
-  await runCli(["check", "--advisory"], f.dependencies, (message) => warnings.push(message));
+  await assert.rejects(
+    runCli(["check", "--advisory"], f.dependencies, (message) => warnings.push(message), {}),
+    SidecarUpdatesAvailable,
+  );
   assert.ok(f.logs.some((line) => line.startsWith("Presidio base: update available")));
   assert.equal(warnings.length, 0);
   assert.equal(f.writes.length, 0);
   assert.ok(f.calls.every((args) => ["buildx", "image"].includes(args[0])));
+});
+
+test("advisory check in CI turns an available update into a warning annotation", async () => {
+  const f = fixture();
+  const warnings = [];
+  await runCli(["check", "--advisory"], f.dependencies, (message) => warnings.push(message), { CI: "true" });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^::warning title=Sidecar update available::.*Presidio base/);
+  assert.equal(f.writes.length, 0);
+});
+
+test("check passes when every sidecar is up to date", async () => {
+  const f = fixture({
+    current: newDigest,
+    labels: { "ficta-doc-converter:dev": { "ai.serova.ficta.sidecar-base-digest": newDigest } },
+  });
+  const pinned = f.dependencies.read;
+  f.dependencies.read = (path) => pinned(path).replaceAll(oldDigest, newDigest);
+  await runCli(["check", "--advisory"], f.dependencies, () => assert.fail("unexpected warning"), {});
 });
 
 for (const failAt of ["imagetools", "image"]) {
@@ -238,6 +272,7 @@ test("converter version check uses the built image base rather than an unrelated
       "ficta-doc-converter:dev": { "ai.serova.ficta.sidecar-base-digest": newDigest },
     },
   });
-  await runSidecars({ action: "check" }, f.dependencies);
+  // Presidio's fixture pin is stale, so the check still fails; only the converter line matters here.
+  await assert.rejects(runSidecars({ action: "check" }, f.dependencies), SidecarUpdatesAvailable);
   assert.ok(f.logs.some((line) => line.startsWith("Document converter base: up to date")));
 });

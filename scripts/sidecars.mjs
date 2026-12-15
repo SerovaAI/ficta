@@ -73,6 +73,8 @@ async function latestRelease(repository) {
   return releaseTag(await response.json());
 }
 
+export class SidecarUpdatesAvailable extends Error {}
+
 const fingerprintLabel = "ai.serova.ficta.sidecar-inputs";
 const baseDigestLabel = "ai.serova.ficta.sidecar-base-digest";
 
@@ -144,6 +146,7 @@ export async function runSidecars(
   }
 
   // Resolve every registry reference before changing files or containers.
+  const updates = [];
   for (const target of targets) {
     target.latest = remoteDigest(run(["buildx", "imagetools", "inspect", target.image]));
     if (target.builtImage) {
@@ -166,12 +169,22 @@ export async function runSidecars(
         ? "update available"
         : "not cached locally";
     log(`${target.name}: ${status}\n  ${target.image}\n  upstream ${target.latest}`);
-    if (status === "update available") log(`  Run pnpm sidecars:update${openmed ? " --openmed" : ""}`);
+    if (status === "update available") {
+      updates.push(target.name);
+      log(`  Run pnpm sidecars:update${openmed ? " --openmed" : ""}`);
+    }
   }
   log(
     "Checks compare image digests, not running-container versions. Python packages, Pandoc, optional GLiNER/torch, and model revisions are not checked.",
   );
-  if (action === "check") return;
+  if (action === "check") {
+    if (updates.length) {
+      throw new SidecarUpdatesAvailable(
+        `Sidecar update available: ${updates.join(", ")}. Run pnpm sidecars:update${openmed ? " --openmed" : ""}.`,
+      );
+    }
+    return;
+  }
 
   const nextPin = `${targets[0].image}@${targets[0].latest}`;
   const openmedPin = openmed ? `${targets[2].image.split("@")[0]}@${targets[2].latest}` : undefined;
@@ -247,13 +260,20 @@ export async function runSidecars(
   log("Sidecars healthy. Unchanged containers are reused; use --force for an uncached rebuild and restart.");
 }
 
-export async function runCli(args, dependencies, warn = console.warn) {
+export async function runCli(args, dependencies, warn = console.warn, env = process.env) {
   // Invalid arguments must still fail; advisory mode applies only to the read-only check.
   const options = parseArgs(args);
   try {
     await runSidecars(options, dependencies);
   } catch (error) {
     if (!options.advisory) throw error;
+    if (error instanceof SidecarUpdatesAvailable) {
+      // Fail locally so the update is not lost in scrollback. In CI an upstream release must not
+      // turn every unrelated pull request red, so it becomes a warning annotation instead.
+      if (!env.CI) throw error;
+      warn(`::warning title=Sidecar update available::${error.message}`);
+      return;
+    }
     warn(`[sidecars] Warning: version check incomplete: ${error.message}. Continuing checks.`);
   }
 }
