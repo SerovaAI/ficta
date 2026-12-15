@@ -14,6 +14,7 @@
  * stream before sending headers (`NGHTTP2_INTERNAL_ERROR`), which surfaces as a 502 that a direct
  * HTTP/1.1 client would not see.
  */
+import { setTimeout as delay } from "node:timers/promises";
 import { Agent, fetch as undiciFetch } from "undici";
 import { log } from "./logger.js";
 
@@ -50,6 +51,7 @@ export interface UpstreamRequestInit {
   method: string;
   headers: Headers;
   body: string | undefined;
+  signal?: AbortSignal;
 }
 
 type FetchImpl = (target: string, init: UpstreamRequestInit) => Promise<Response>;
@@ -70,9 +72,9 @@ export async function fetchUpstream(
   try {
     return await fetchImpl(target, init);
   } catch (err) {
-    if (!isConnectPhaseFailure(err)) throw err;
+    if (init.signal?.aborted || !isConnectPhaseFailure(err)) throw err;
     log.warn({ reqId: options.reqId }, "↻ upstream connect failed before sending; retrying once");
-    await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs ?? CONNECT_RETRY_DELAY_MS));
+    await delay(options.retryDelayMs ?? CONNECT_RETRY_DELAY_MS, undefined, { signal: init.signal });
     return await fetchImpl(target, init);
   }
 }

@@ -58,6 +58,18 @@ describe("fetchUpstream", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("stops a pending connect retry on cancellation", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("fetch failed", { cause: connectError("ECONNREFUSED", "127.0.0.1") });
+    });
+    const result = fetchUpstream("http://upstream.test", { ...init, signal: controller.signal }, { fetchImpl });
+    await Promise.resolve();
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it("gives up after the single retry", async () => {
     const failure = new TypeError("fetch failed", { cause: connectError("ECONNREFUSED", "127.0.0.1") });
     const fetchImpl = vi.fn().mockRejectedValue(failure);

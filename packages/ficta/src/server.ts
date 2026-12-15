@@ -1219,11 +1219,16 @@ async function forwardUpstream(
   const { n, requestModel, bodyToSend } = prepared;
   let upstream: Response;
   try {
-    upstream = await fetchUpstream(routed.target, { method, headers, body: bodyToSend }, { reqId: n });
+    upstream = await fetchUpstream(
+      routed.target,
+      { method, headers, body: bodyToSend, signal: c.req.raw.signal },
+      { reqId: n },
+    );
   } catch (err) {
     const diagnostic = upstreamErrorDiagnostic(err);
     const message = formatUpstreamError(diagnostic);
-    log.error({ reqId: n, err: diagnostic }, `✗ upstream fetch failed: ${message}`);
+    if (c.req.raw.signal.aborted) log.debug({ reqId: n }, "Client disconnected before upstream headers");
+    else log.error({ reqId: n, err: diagnostic }, `✗ upstream fetch failed: ${message}`);
     writeProtectionTraceAudit(n, traceRedactions, scope, "upstream-error", captureTraceAudit);
     egressEvidence?.finish("upstream_error", requestModel);
     return c.json({ error: { type: "ficta_upstream_error", message, diagnostic } }, 502);

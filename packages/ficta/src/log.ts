@@ -136,7 +136,7 @@ export async function logResponse(args: {
         }
 
         if (value.byteLength > remaining) {
-          raw += decoder.decode(value.slice(0, remaining));
+          raw += decoder.decode(value.subarray(0, remaining), { stream: true });
           loggedBytes += remaining;
           bodyTruncated = true;
           await reader.cancel();
@@ -253,7 +253,11 @@ export function writeRestoreMeta(
  */
 export function writeRestoredBody(n: number, body: string, captureRawBodies = cfg.logBodies): void {
   if (!captureRawBodies || !body) return;
-  const raw = byteLen(body) > cfg.logMaxBytes ? body.slice(0, cfg.logMaxBytes) : body;
+  // encodeInto stops before a partial UTF-8 character and reports UTF-16 units consumed.
+  const raw =
+    byteLen(body) > cfg.logMaxBytes
+      ? body.slice(0, new TextEncoder().encodeInto(body, new Uint8Array(cfg.logMaxBytes)).read)
+      : body;
   writeCaptureFile(`res-${pad(n)}.restored.txt`, raw);
 }
 
@@ -292,7 +296,7 @@ export function restoredBodyTap(
         return;
       }
       if (chunk.byteLength > remaining) {
-        raw += decoder.decode(chunk.slice(0, remaining));
+        raw += decoder.decode(chunk.subarray(0, remaining), { stream: true });
         bytes += remaining;
         truncated = true;
         return;
