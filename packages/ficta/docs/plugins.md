@@ -366,9 +366,10 @@ such as `Civil Procedure Code 1908` or `postal code 2196` stay visible.
 - **`pnpm sidecars:check`** compares Presidio's pinned base digest with the latest stable upstream release tag and the
   converter's recorded Python base with its registry tag (falling back to the local base cache
   for older images). Add `--openmed` to include OpenMed.
-  It requires Docker/Buildx and registry access; available updates are informational, errors fail.
-  **`pnpm check`** starts with this image check in advisory mode: available updates are reported,
-  and Docker/registry failures warn without failing the checks. It never updates or restarts
+  It requires Docker/Buildx and registry access; an available update or an error fails it.
+  **`pnpm check`** starts with this image check in advisory mode: an available update still fails
+  it locally (in CI it is only a warning annotation), and Docker/registry failures warn without
+  failing the checks. It never updates or restarts
   sidecars; ordinary lint/test failures still fail. **`pnpm check:with-sidecars`** is an alias.
 - **`pnpm sidecars:update`** upgrades the Presidio version tag and digest after a successful build.
   It skips builds when recorded source/build inputs and base digests match, uses Docker caching for
