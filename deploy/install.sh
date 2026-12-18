@@ -12,7 +12,7 @@ FICTA_HOME="/var/lib/ficta"
 ENV_DIR="/etc/ficta"
 # Minimum Node for the checkout: keep in sync with the root package.json `engines.node`
 # (scripts/deploy-node-version.test.mjs fails CI on drift). pnpm refuses to install on a mismatch.
-NODE_MIN="26.13.1"
+NODE_MIN="26.15.1"
 NODE_MAJOR="${NODE_MAJOR:-${NODE_MIN%%.*}}"
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -53,7 +53,7 @@ if [ -z "$NODE_VERSION" ] || ! dpkg --compare-versions "$NODE_VERSION" ge "$NODE
   # apt verifies package signatures against this key from here on.
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
-    gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
+    gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg
   chmod a+r /etc/apt/keyrings/nodesource.gpg
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
     > /etc/apt/sources.list.d/nodesource.list
