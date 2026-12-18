@@ -1,5 +1,13 @@
 # @serovaai/ficta-contract
 
+## 0.4.4
+
+### Patch Changes
+
+- [#172](https://github.com/SerovaAI/ficta/pull/172) [`ca23f19`](https://github.com/SerovaAI/ficta/commit/ca23f19176bfde5291af1e75d4bc0ae08c56ab64) Thanks [@steflsd](https://github.com/steflsd)! - Require Node.js 26.15.1 on the Node 26 line (`^22.23.5 || ^24.22.3 || >=26.15.1`). Earlier 26.x releases are affected by CVE-2026-143945, a critical `JSON.parse` vulnerability. Node 22 and 24 are not affected.
+- Updated dependencies []:
+  - @serovaai/ficta-protocol@0.12.2
+
 ## 0.4.3
 
 ### Patch Changes
