@@ -7,7 +7,7 @@ import {
   type FictaProtectionPreviewError,
   type FictaProtectionStatus,
 } from "@serovaai/ficta-contract";
-import { implement } from "@orpc/server";
+import { implement, type Router } from "@orpc/server";
 
 export interface FictaControlContext {
   remoteAddress?: string;
@@ -23,7 +23,10 @@ export interface FictaControlService {
   ) => Promise<FictaProtectionPreview | FictaProtectionPreviewError>;
 }
 
-export function createFictaControlRouter(service: FictaControlService) {
+// Annotated because the inferred type names zod, which this package does not depend on directly (TS2883).
+export function createFictaControlRouter(
+  service: FictaControlService,
+): Router<typeof fictaControlContract, FictaControlContext> {
   const os = implement(fictaControlContract).$context<FictaControlContext>();
 
   return os.router({
