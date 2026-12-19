@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig, resolveTarget } from "../src/config.js";
+import { loadConfig, resolveTarget, upstreamPolicyIssue } from "../src/config.js";
 
 const cfg = loadConfig();
 const H = (o: Record<string, string>) => new Headers(o);
@@ -9,6 +9,21 @@ describe("resolveTarget", () => {
     const r = resolveTarget(cfg, "/v1internal:streamGenerateContent", "?alt=sse", H({ authorization: "Bearer g" }));
     expect(r.url).toBe("https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse");
     expect(r.note).toBe("cloudcode");
+  });
+
+  it("refuses to send a Code Assist call (Google token) to another provider's host", () => {
+    for (const host of ["https://api.openai.com", "https://api.anthropic.com", "https://chatgpt.com"]) {
+      expect(upstreamPolicyIssue(cfg, `${host}/v1internal:loadCodeAssist`)).toMatch(/another provider/);
+    }
+    expect(upstreamPolicyIssue(cfg, "http://evil.example/v1internal:x")).toMatch(/https/);
+    expect(upstreamPolicyIssue(cfg, "https://daily-cloudcode-pa.googleapis.com/v1internal:x")).toBeUndefined();
+    expect(upstreamPolicyIssue(cfg, "http://127.0.0.1:9/v1internal:x")).toBeUndefined();
+    // Nor another provider's traffic (and credentials) to the Code Assist host.
+    expect(upstreamPolicyIssue(cfg, "https://daily-cloudcode-pa.googleapis.com/v1/messages")).toMatch(
+      /Code Assist host/,
+    );
+    // Other providers' own paths are unaffected.
+    expect(upstreamPolicyIssue(cfg, "https://api.openai.com/v1/responses")).toBeUndefined();
   });
 
   it("never sends a Code Assist RPC to another provider, whatever it is named", () => {

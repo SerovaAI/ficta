@@ -212,8 +212,9 @@ export const agyAgent: AgentIntegration = {
     // By default agy attaches to a shared background server, which keeps the environment it started
     // with: a server started outside ficta would send this session's traffic to Google directly. Run
     // the language server embedded in this process instead.
-    const embedded = AGY_EMBEDDED_SUBCOMMANDS.has(args[0] ?? "") || args.includes("--no-server");
-    const launchArgs = embedded ? args : ["--no-server", ...args];
+    // Always prepended (agy accepts the flag twice): a `--no-server` found among the args may be a
+    // prompt's text, not the flag.
+    const launchArgs = AGY_EMBEDDED_SUBCOMMANDS.has(args[0] ?? "") ? args : ["--no-server", ...args];
     return {
       executable: realExecutable,
       args: launchArgs,

@@ -438,8 +438,13 @@ describe("Antigravity (agy) integration", () => {
     expect(plan.executable).toBe("/opt/agy");
   });
 
-  it("does not add --no-server twice, or to acp, which has no such flag", () => {
-    expect(agyAgent.configureLaunch(ctx(["--no-server", "-c"])).args).toEqual(["--no-server", "-c"]);
+  it("always adds --no-server, even when a prompt says --no-server, but not to acp", () => {
+    expect(agyAgent.configureLaunch(ctx(["-p", "--no-server", "-c"])).args).toEqual([
+      "--no-server",
+      "-p",
+      "--no-server",
+      "-c",
+    ]);
     expect(agyAgent.configureLaunch(ctx(["acp"])).args).toEqual(["acp"]);
   });
 

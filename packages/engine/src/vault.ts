@@ -1499,6 +1499,12 @@ export interface StreamingTextFragment extends PendingSseFragment {
    * restored value is spliced in unescaped. Withholding is identical for both.
    */
   encoding?: "json" | "raw";
+  /**
+   * The provider sends no more text under this key (Gemini puts `finishReason` in the same event as
+   * the last text). Nothing is held back as a possible surrogate prefix: a held tail could only be
+   * flushed after the event that finished the block, where a client may no longer read it.
+   */
+  final?: boolean;
   key: string;
   setValue: (value: string) => void;
 }
@@ -1680,11 +1686,13 @@ function restoreSseRecord(
           ? restoreDisplayText
           : restoreText;
     const combined = (pending.get(fragment.key)?.value ?? "") + fragment.value;
-    const split = guardUnknown ? splitForPotentialSurrogate(combined, surrogate, true) : undefined;
+    const split = guardUnknown && !fragment.final ? splitForPotentialSurrogate(combined, surrogate, true) : undefined;
     const restored = restore(split ? split.emit : combined);
-    const { emit, hold } = split
-      ? { emit: restored, hold: split.hold }
-      : splitForPotentialSurrogate(restored, surrogate);
+    const { emit, hold } = fragment.final
+      ? { emit: restored, hold: "" }
+      : split
+        ? { emit: restored, hold: split.hold }
+        : splitForPotentialSurrogate(restored, surrogate);
     if (hold)
       pending.set(fragment.key, {
         value: hold,
@@ -2473,12 +2481,29 @@ export function rawJsonBody(body: string, opts: { readonly paths?: boolean } = {
           : replacements.get(slot.index);
       const original = slot.inner ? slot.inner.text : slot.literal.text;
       if (replaced === undefined || replaced === original) continue;
-      out += `${text.slice(cursor, slot.literal.start)}${JSON.stringify(replaced)}`;
+      const source = text.slice(slot.literal.start, slot.literal.end);
+      out += `${text.slice(cursor, slot.literal.start)}${encodeLike(source, replaced)}`;
       cursor = slot.literal.end;
     }
     return cursor === 0 ? text : out + text.slice(cursor);
   };
   return { leaves, render: (replacements) => (replacements.size === 0 ? body : splice(body, slots, replacements)) };
+}
+
+/**
+ * JSON-encode a rewritten string the way its original literal was written. Go's encoder (agy, among
+ * others) writes `<`, `>`, `&` as `\u003c`, `\u003e`, `\u0026`; a literal written that way keeps
+ * those escapes, so only the redacted span differs from what the client sent.
+ */
+function encodeLike(source: string, value: string): string {
+  const encoded = JSON.stringify(value);
+  if (!/\\u00(?:3[cCeE]|26)/.test(source)) return encoded;
+  return encoded
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 interface JsonLiteral {

@@ -369,16 +369,17 @@ function geminiPayload(data: Record<string, unknown>): { payload: Record<string,
   return isRecord(data.response) ? { payload: data.response, wrapped: true } : { payload: data, wrapped: false };
 }
 
-function geminiCandidates(data: unknown): { index: unknown; parts: Record<string, unknown>[] }[] {
+function geminiCandidates(data: unknown): { index: unknown; parts: Record<string, unknown>[]; finished: boolean }[] {
   if (!isRecord(data)) return [];
   const { payload } = geminiPayload(data);
   if (!Array.isArray(payload.candidates)) return [];
-  const out: { index: unknown; parts: Record<string, unknown>[] }[] = [];
+  const out: { index: unknown; parts: Record<string, unknown>[]; finished: boolean }[] = [];
   for (const [position, candidate] of payload.candidates.entries()) {
     if (!isRecord(candidate)) continue;
     const content = candidate.content;
     const parts = isRecord(content) && Array.isArray(content.parts) ? content.parts.filter(isRecord) : [];
-    out.push({ index: candidate.index ?? position, parts });
+    const finished = typeof candidate.finishReason === "string" && candidate.finishReason !== "";
+    out.push({ index: candidate.index ?? position, parts, finished });
   }
   return out;
 }
@@ -413,12 +414,14 @@ const GEMINI_ADAPTER: SseRestoreAdapter = {
     // arguments get the restore-into-tools policy. Any text beside it is restored there as well.
     if (geminiHasFunctionCall(data)) return [];
     const fragments: StreamingTextFragment[] = [];
-    for (const { index, parts } of geminiCandidates(data)) {
+    for (const { index, parts, finished } of geminiCandidates(data)) {
       for (const part of parts) {
         if (typeof part.text !== "string") continue;
         const thought = part.thought === true;
         fragments.push({
           kind: "text",
+          // The candidate finishes in this event: emit its last text whole rather than holding a tail.
+          final: finished,
           key: `gemini:${String(index)}:${thought ? "thought" : "text"}`,
           value: part.text,
           eventName,
@@ -432,9 +435,10 @@ const GEMINI_ADAPTER: SseRestoreAdapter = {
     return fragments;
   },
   // Gemini sends `finishReason` in the same event as the last text, so flushing on it would emit a
-  // held surrogate prefix before the rest of the token in that very event. Held text flushes at the
-  // end of the stream instead, or before an event carrying a function call (which takes the
-  // complete-payload path and so cannot continue a held fragment).
+  // held surrogate prefix before the rest of the token in that very event. That text is marked
+  // `final` instead, so it is joined to the held tail and emitted whole within the event. Held text
+  // also flushes before an event carrying a function call (which takes the complete-payload path and
+  // so cannot continue a held fragment), and at the end of the stream.
   stopPrefixes(data) {
     return geminiHasFunctionCall(data) ? ["gemini:"] : [];
   },

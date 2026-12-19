@@ -112,6 +112,16 @@ describe("Gemini request redaction", () => {
     );
   });
 
+  it("keeps Go's escapes in a string it rewrites", async () => {
+    const scope = engine().beginRequest();
+    // Go escapes <, > and & everywhere; the rewritten string must too, so only the secret changes.
+    const body = codeAssistBody(`<config> & ${SECRET}`).replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    const { body: out } = await scope.redactBodyDetailed(body, { path: CC_PATH });
+    expect(out).not.toContain(SECRET);
+    const token = out.match(SURROGATE)?.[0] ?? "";
+    expect(out).toBe(body.replace(SECRET, token));
+  });
+
   it("only exempts envelope fields on the Gemini wire", async () => {
     const scope = engine().beginRequest();
     const body = JSON.stringify({ project: EMAIL, messages: [{ role: "user", content: "hi" }] });
@@ -250,9 +260,30 @@ describe("Gemini response restore", () => {
     }
   });
 
+  it("emits a finishing event's text whole, with nothing after it", async () => {
+    const { scope } = await tokens();
+    const out = await restoreSse(scope, [
+      envelope([{ text: "grade " }]),
+      envelope([{ text: "F" }], { finishReason: "STOP" }),
+    ]);
+    const all = events(out);
+    expect(streamedText(out)).toBe("grade F");
+    expect((all.at(-1)?.response as any)?.candidates?.[0]?.finishReason).toBe("STOP");
+  });
+
+  it("joins a held tail to the finishing event's text", async () => {
+    const { scope, email } = await tokens();
+    const out = await restoreSse(scope, [
+      envelope([{ text: `to ${email.slice(0, 9)}` }]),
+      envelope([{ text: `${email.slice(9)}.` }], { finishReason: "STOP" }),
+    ]);
+    expect(streamedText(out)).toBe(`to ${EMAIL}.`);
+    expect(events(out)).toHaveLength(2);
+  });
+
   it("flushes a held tail at the end of the stream", async () => {
     const { scope } = await tokens();
-    const out = await restoreSse(scope, [envelope([{ text: "ends with F" }], { finishReason: "STOP" })]);
+    const out = await restoreSse(scope, [envelope([{ text: "ends with F" }])]);
     expect(streamedText(out)).toBe("ends with F");
   });
 

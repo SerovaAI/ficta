@@ -183,7 +183,12 @@ if (command === "review") {
   process.exit(0);
 }
 
-const agent = findAgentIntegration(command);
+const explicitBypass = process.env.FICTA_DISABLE === "1" || isGloballyDisabled();
+// A bypass runs the real agent without ficta, so it works for an opt-in agent that is off too (a
+// shim left from when it was on must still honour FICTA_DISABLE=1).
+const agent =
+  findAgentIntegration(command) ??
+  (explicitBypass ? allAgentIntegrations().find((candidate) => candidate.command === command) : undefined);
 if (!agent) {
   const optIn = allAgentIntegrations().find((candidate) => candidate.command === command)?.optIn;
   if (optIn) {

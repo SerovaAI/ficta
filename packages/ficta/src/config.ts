@@ -18,6 +18,7 @@ const DEFAULT_UPSTREAMS = {
   cloudcode: "https://daily-cloudcode-pa.googleapis.com",
 } as const;
 
+const CODE_ASSIST_ORIGIN = new URL(DEFAULT_UPSTREAMS.cloudcode).origin;
 const DEFAULT_UPSTREAM_ORIGINS = new Set(Object.values(DEFAULT_UPSTREAMS).map((url) => new URL(url).origin));
 const DEFAULT_LOG_MAX_BYTES = 256 * 1024;
 const DEFAULT_LOG_RETAIN_DAYS = 14;
@@ -155,11 +156,34 @@ export function upstreamPolicyIssue(cfg: Config, target: string): string | undef
     return `invalid upstream URL: ${target}`;
   }
 
+  if (url.pathname.startsWith("/v1internal")) {
+    const issue = codeAssistOriginIssue(url);
+    if (issue) return issue;
+  } else if (url.origin === CODE_ASSIST_ORIGIN && url.pathname.length > 1 && !cfg.allowCustomUpstream) {
+    // The reverse: another provider's request (and credentials) never goes to the Code Assist host by
+    // default. A bare base URL is configuration, checked above for Code Assist calls.
+    return `${url.origin} is the Code Assist host; other provider traffic there needs FICTA_ALLOW_CUSTOM_UPSTREAM=1`;
+  }
   if (DEFAULT_UPSTREAM_ORIGINS.has(url.origin) || isLoopbackHost(url.hostname)) return undefined;
   if (!cfg.allowCustomUpstream) {
     return `custom upstream ${url.origin} requires FICTA_ALLOW_CUSTOM_UPSTREAM=1 before provider auth headers are forwarded`;
   }
   if (url.protocol !== "https:") return `non-loopback custom upstream ${url.origin} must use https`;
+  return undefined;
+}
+
+/**
+ * Code Assist calls carry agy's Google OAuth token, so they only ever go to a Google API host or a
+ * loopback test server: never to another provider's default origin, whichever override
+ * (`FICTA_UPSTREAM`, `FICTA_CLOUDCODE_UPSTREAM`) points there. A non-Google host still needs
+ * FICTA_ALLOW_CUSTOM_UPSTREAM like any custom upstream.
+ */
+function codeAssistOriginIssue(url: URL): string | undefined {
+  if (isLoopbackHost(url.hostname)) return undefined;
+  if (url.protocol !== "https:") return `Code Assist upstream ${url.origin} must use https`;
+  if (DEFAULT_UPSTREAM_ORIGINS.has(url.origin) && !url.hostname.endsWith(".googleapis.com")) {
+    return `Code Assist upstream ${url.origin} is another provider's host; refusing to send a Google token there`;
+  }
   return undefined;
 }
 
@@ -171,8 +195,13 @@ export function configuredUpstreamPolicyIssues(cfg: Config): string[] {
     cfg.upstreams.chatgpt,
     cfg.upstreams.cloudcode,
   ].filter((value): value is string => Boolean(value));
+  const cloudcode = `${cfg.upstreams.cloudcode.replace(/\/+$/, "")}/v1internal:loadCodeAssist`;
   return [
-    ...new Set(bases.map((base) => upstreamPolicyIssue(cfg, base)).filter((issue): issue is string => Boolean(issue))),
+    ...new Set(
+      [...bases, cloudcode]
+        .map((base) => upstreamPolicyIssue(cfg, base))
+        .filter((issue): issue is string => Boolean(issue)),
+    ),
   ];
 }
 
