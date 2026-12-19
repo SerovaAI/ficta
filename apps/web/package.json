@@ -22,7 +22,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.94.0",
-    "radix-ui": "^1.9.0",
+    "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "3.7.3",
@@ -34,7 +34,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "latest",
-    "cf": "^1.1.0",
+    "cf": "^1.2.0",
     "typescript": "^7.1.2",
     "vite": "latest"
   }
