@@ -1,5 +1,15 @@
 # @serovaai/ficta-engine
 
+## 0.13.0
+
+### Minor Changes
+
+- [#175](https://github.com/SerovaAI/ficta/pull/175) [`c8b2253`](https://github.com/SerovaAI/ficta/commit/c8b225327b7a47845d6ea4019b99fac0fff90296) Thanks [@steflsd](https://github.com/steflsd)! - Add the Antigravity CLI (`agy`) as an opt-in agent on a Google subscription (`FICTA_AGY_ENABLED=1` or `[agents] agy = true`; until then no `agy` shim is installed). `ficta agy` routes agy's Code Assist traffic through ficta via `CLOUD_CODE_URL` with `--no-server`, refuses invocations ficta cannot route (`--server`, `agentview`, `--remote-agent`, `remote-control start`), and forwards to `daily-cloudcode-pa.googleapis.com` (`FICTA_CLOUDCODE_UPSTREAM`). The engine gains a `gemini` wire: requests keep the Code Assist envelope and thought signatures untouched, the preservation instruction is appended as a system part without re-encoding the request, and streamed text, thoughts and function-call arguments are restored. The config posture reports the new `cloudcode` upstream.
+
+### Patch Changes
+
+- [#180](https://github.com/SerovaAI/ficta/pull/180) [`f8e2228`](https://github.com/SerovaAI/ficta/commit/f8e22288b07d8e63cf587fc10150a2c17e88556b) Thanks [@steflsd](https://github.com/steflsd)! - Keep a streamed response's framing intact when a provider sends an event that is not JSON. A restored value with a line break is split over several `data:` lines, which the client joins back into the same value, and any pieces held for reassembly are emitted before that event instead of after it.
+
 ## 0.12.2
 
 No changes in this release.
