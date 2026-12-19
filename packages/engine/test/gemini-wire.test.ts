@@ -112,6 +112,17 @@ describe("Gemini request redaction", () => {
     );
   });
 
+  it("reports a registered value inside a path in an opaque field as a leak", async () => {
+    const eng = new ProtectionEngine({
+      config: { surrogate: { key: KEY }, detectors: { secretShapes: false, pii: false } },
+      plugins: [],
+      values: [{ name: "GCP_PROJECT", value: "private-project", source: ".env", kind: "secret", confidence: "exact" }],
+    });
+    const body = JSON.stringify({ project: "projects/private-project", request: { contents: [], sessionId: "1" } });
+    const { leaks } = await eng.beginRequest().redactBodyDetailed(body, { path: CC_PATH });
+    expect(leaks).toBe(1);
+  });
+
   it("keeps Go's escapes in a string it rewrites", async () => {
     const scope = engine().beginRequest();
     // Go escapes <, > and & everywhere; the rewritten string must too, so only the secret changes.

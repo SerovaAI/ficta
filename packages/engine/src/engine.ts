@@ -814,6 +814,19 @@ class ProtectionRequestScope implements RequestScope {
     this.safeFieldMemo.clear(); // every registration for this request is done; hit labels are checked below
     const leakValues = this.vault.leakValues(redactedBody);
     const leakValueSet = new Set(leakValues);
+    if (wire === "gemini") {
+      // Opaque Gemini fields are never rewritten, so the leak gate is their only protection, and the
+      // path exception (a plain name inside a path is left in place in content) does not apply: a
+      // registered value in `projects/<value>` is a leak there.
+      for (const leaf of document.leaves) {
+        if (!isGeminiOpaqueLeaf(leaf)) continue;
+        for (const value of this.vault.leakValues(leaf.text, false)) {
+          if (leakValueSet.has(value)) continue;
+          leakValueSet.add(value);
+          leakValues.push(value);
+        }
+      }
+    }
     const leakOwners = entityOwners(allClaims);
     // The string catalog catches exact known surfaces. Re-scan the already-redacted body against
     // logical entity policy as an independent backstop for case/whitespace variants that were not
