@@ -128,6 +128,19 @@ describe("Gemini request redaction", () => {
     }
   });
 
+  it("blocks a registered plain value in agy's other ids, inside a path or not", async () => {
+    const eng = new ProtectionEngine({
+      config: { surrogate: { key: KEY }, detectors: { secretShapes: false, pii: false } },
+      plugins: [],
+      values: [{ name: "INTERNAL_HOST", value: "build-box-7", source: ".env", kind: "secret", confidence: "exact" }],
+    });
+    for (const request of [{ sessionId: "build-box-7" }, { labels: { workspace: "/srv/build-box-7" } }]) {
+      const body = JSON.stringify({ project: "p", request: { contents: [], ...request } });
+      const { leaks } = await eng.beginRequest().redactBodyDetailed(body, { path: CC_PATH });
+      expect(leaks).toBe(1);
+    }
+  });
+
   it("still blocks a credential-shaped registered value in agy's ids, inside a path or not", async () => {
     const token = "sk-live-Hq4vT9mZ2cXy81aB";
     const eng = new ProtectionEngine({

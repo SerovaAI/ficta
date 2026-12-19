@@ -37,10 +37,10 @@ between:
   redacted. The envelope around the request (`project`, `requestId`, `model`, `userAgent`,
   `requestType`, `request.labels`, `request.sessionId`) and every `thoughtSignature` are left
   exactly as agy sent them: they are identifiers and provider-signed data, not conversation.
-  Google issued or already holds what is in them, so a registered plain value there (such as the
-  account's project ID matching a registered `GOOGLE_CLOUD_PROJECT`) is sent as is. A registered
-  value that looks like a credential (an API key or token) in one of them blocks the request
-  instead, since ficta cannot rewrite it.
+  Because ficta cannot rewrite them, a registered value found in one blocks the request, with one
+  exception: `project` is the account's Google Cloud project ID, which Google issued or already
+  holds, so a registered plain value there (such as a matching `GOOGLE_CLOUD_PROJECT`) is sent as is.
+  A credential-shaped value (an API key or token) blocks the request even there.
 - **Responses.** Streamed text, thought text and function-call arguments are restored, with tool
   arguments following `[restore] into_tools`.
 - **Preservation instruction.** When a request carries surrogates, ficta appends one text part to

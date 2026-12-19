@@ -813,24 +813,27 @@ class ProtectionRequestScope implements RequestScope {
 
     const redactedBody = renderBodyDocument(document, replacements);
     this.safeFieldMemo.clear(); // every registration for this request is done; hit labels are checked below
-    // Opaque Gemini fields (agy's ids, Google's thought signatures) are never rewritten, and Google
-    // issued or already holds what is in them: a plain value there, such as the account's project ID
-    // matching a registered GOOGLE_CLOUD_PROJECT, leaks nothing, and blocking it would only break
-    // every request. They are left out of the leak scan except for credential-shaped values, which
-    // block the request wherever they appear (no path exception, since nothing there is rewritten).
+    // Opaque Gemini fields (agy's ids, Google's thought signatures) are never rewritten, so the leak
+    // gate is their only protection and it scans them without the path exception. One exception: the
+    // top-level `project` is the account's Google Cloud project ID, which Google issued or already
+    // holds. A registered plain value there (a GOOGLE_CLOUD_PROJECT in the environment) leaks nothing
+    // and would block every request, so only a credential-shaped value blocks it. Every other opaque
+    // field, and the entity-policy backstop, still sees every registered value.
     const opaqueLeaves = wire === "gemini" ? document.leaves.filter(isGeminiOpaqueLeaf) : [];
+    const projectLeaves = opaqueLeaves.filter((leaf) => leaf.path.length === 1 && leaf.path[0] === "project");
     const scannedBody =
-      opaqueLeaves.length === 0
+      projectLeaves.length === 0
         ? redactedBody
         : renderBodyDocument(
             document,
-            new Map([...replacements, ...opaqueLeaves.map((leaf) => [leaf.index, ""] as const)]),
+            new Map([...replacements, ...projectLeaves.map((leaf) => [leaf.index, ""] as const)]),
           );
     const leakValues = this.vault.leakValues(scannedBody);
     const leakValueSet = new Set(leakValues);
     for (const leaf of opaqueLeaves) {
+      const isProject = projectLeaves.includes(leaf);
       for (const value of this.vault.leakValues(leaf.text, false)) {
-        if (leakValueSet.has(value) || !looksLikeCredentialMaterial(value)) continue;
+        if (leakValueSet.has(value) || (isProject && !looksLikeCredentialMaterial(value))) continue;
         leakValueSet.add(value);
         leakValues.push(value);
       }
