@@ -4,7 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   agentCommands,
+  agentEnabled,
   agyAgent,
+  allAgentCommands,
   claudeAgent,
   codexAgent,
   codexPersistedFictaCleanupOverrides,
@@ -418,9 +420,14 @@ describe("Antigravity (agy) integration", () => {
     cwd: "/w",
   });
 
-  it("is a built-in agent command", () => {
-    expect(agentCommands()).toContain("agy");
-    expect(findAgentIntegration("agy")?.label).toBe("Antigravity CLI");
+  it("is opt-in: left out of shims and launches until FICTA_AGY_ENABLED is on", () => {
+    expect(agentCommands(undefined, {})).not.toContain("agy");
+    expect(agentCommands(undefined, { FICTA_AGY_ENABLED: "1" })).toContain("agy");
+    expect(agentCommands(undefined, { FICTA_AGY_ENABLED: "0" })).not.toContain("agy");
+    // Uninstall still knows the command, to remove a shim installed while it was on.
+    expect(allAgentCommands()).toContain("agy");
+    expect(agentEnabled(agyAgent, {})).toBe(false);
+    expect(agentEnabled(claudeAgent, {})).toBe(true);
   });
 
   it("routes Code Assist through ficta via CLOUD_CODE_URL in an embedded server, token out of argv", () => {

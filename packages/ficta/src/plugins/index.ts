@@ -9,6 +9,7 @@ import {
   secretShapesPlugin,
   type ConfigBinding,
   type ConfigSection,
+  envFlag,
   type FictaPluginBase,
   type PluginDiscovery,
   type PluginDiscoveryStatus,
@@ -197,12 +198,34 @@ export function loadRegistryValues(plugins: readonly FictaPlugin[] = defaultReda
   return loadPluginRegistry(plugins).values;
 }
 
-export function agentIntegrations(plugins: readonly FictaPlugin[] = defaultPlugins): AgentIntegration[] {
+/** Every registered agent integration, opt-in ones included whether or not they are turned on. */
+export function allAgentIntegrations(plugins: readonly FictaPlugin[] = defaultPlugins): AgentIntegration[] {
   return plugins.flatMap((plugin) => (plugin.kind === "agent-integration" ? [...plugin.agents] : []));
 }
 
-export function agentCommands(plugins: readonly FictaPlugin[] = defaultPlugins): string[] {
-  return agentIntegrations(plugins).map((agent) => agent.command);
+/** True when an integration may be used: it is not opt-in, or the user turned it on. */
+export function agentEnabled(agent: AgentIntegration, env: NodeJS.ProcessEnv = process.env): boolean {
+  return agent.optIn === undefined || envFlag(env[agent.optIn.env]);
+}
+
+/** The agent integrations in use: opt-in ones only once the user turned them on. */
+export function agentIntegrations(
+  plugins: readonly FictaPlugin[] = defaultPlugins,
+  env: NodeJS.ProcessEnv = process.env,
+): AgentIntegration[] {
+  return allAgentIntegrations(plugins).filter((agent) => agentEnabled(agent, env));
+}
+
+export function agentCommands(
+  plugins: readonly FictaPlugin[] = defaultPlugins,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return agentIntegrations(plugins, env).map((agent) => agent.command);
+}
+
+/** Commands of every integration, for uninstalling shims left by one the user has since turned off. */
+export function allAgentCommands(plugins: readonly FictaPlugin[] = defaultPlugins): string[] {
+  return allAgentIntegrations(plugins).map((agent) => agent.command);
 }
 
 export function findAgentIntegration(

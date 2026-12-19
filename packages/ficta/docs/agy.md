@@ -4,6 +4,19 @@
 traffic going through ficta, the same way `ficta claude` and `ficta codex` do for Claude and
 ChatGPT subscriptions.
 
+## Turning it on
+
+agy support is opt-in. Turn it on with `FICTA_AGY_ENABLED=1`, or in `~/.ficta/config.toml`:
+
+```toml
+[agents]
+agy = true
+```
+
+then run `ficta agy`, or `ficta install` to add an `agy` shim. Until it is on, `ficta install` adds
+no `agy` shim, and `ficta agy` (or a shim left from before) refuses to start and says how to turn it
+on. `ficta uninstall` removes an `agy` shim either way.
+
 ## How it routes
 
 agy sends every Code Assist call (sign-in checks, model lists, quota, and the model calls

@@ -225,7 +225,7 @@ ficta claude       # launch an agent through ficta without shims
 | Claude Code | Verified | Anthropic base-URL routing. Point the anthropic route at a local proxy to run alt models — see [`docs/anthropic-upstream-proxy.md`](./docs/anthropic-upstream-proxy.md). |
 | Codex       | Verified | API-key and ChatGPT/OAuth flows — see [`docs/codex-oauth-intercept.md`](./docs/codex-oauth-intercept.md).                                                                |
 | Pi          | Verified | Built-in `anthropic`/`openai`/`openai-codex` providers via ephemeral `PI_CODING_AGENT_DIR` + `models.json` base-URL override.                                            |
-| Antigravity | Verified | `agy` on a Google subscription via `CLOUD_CODE_URL` and an embedded server — see [`docs/agy.md`](./docs/agy.md).                                                         |
+| Antigravity | Verified | Opt-in (`FICTA_AGY_ENABLED=1`). `agy` on a Google subscription via `CLOUD_CODE_URL` and an embedded server — see [`docs/agy.md`](./docs/agy.md).                         |
 
 Only CLI agents that route **all** model traffic through the proxy are supported. IDE clients such as
 Cursor are not — their agentic features bypass a custom base URL. See the

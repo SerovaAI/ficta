@@ -14,6 +14,7 @@ import {
   type AgentIntegration,
   activeBackends,
   agentIntegrations,
+  allAgentIntegrations,
   backendHealthCheck,
   loadPluginRegistry,
   type PluginDiscovery,
@@ -121,7 +122,12 @@ export async function collectDoctorReport(opts: DoctorOptions = {}): Promise<Doc
   const agentsToCheck = selected ? [selected] : integrations;
   const issues: DoctorIssue[] = [];
 
-  if (unknownAgent) issues.push({ severity: "error", message: `unknown agent: ${opts.agent}` });
+  const optIn = unknownAgent ? allAgentIntegrations().find((agent) => agent.command === opts.agent)?.optIn : undefined;
+  if (optIn) {
+    issues.push({ severity: "error", message: `${opts.agent} support is opt-in and not enabled: ${optIn.hint}` });
+  } else if (unknownAgent) {
+    issues.push({ severity: "error", message: `unknown agent: ${opts.agent}` });
+  }
 
   if (registry.values.length === 0) {
     issues.push({

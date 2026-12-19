@@ -188,7 +188,7 @@ Agent shims are backed by built-in agent-integration plugins:
   auth/settings and swaps in a `models.json` overriding the base URLs of the built-in `anthropic`,
   `openai`, and `openai-codex` providers to the ficta proxy. (A `models.json` base URL is the only
   override Pi reliably honors.) User-defined providers point at their own upstreams and are not routed.
-- `agy`: sets `CLOUD_CODE_URL` for the Antigravity CLI and adds `--no-server`, so the session's own
+- `agy` (opt-in: `FICTA_AGY_ENABLED=1` or `[agents] agy = true`; no shim until it is on): sets `CLOUD_CODE_URL` for the Antigravity CLI and adds `--no-server`, so the session's own
   Code Assist traffic goes through ficta instead of a shared background server. Refuses `--server`,
   `agentview`, `--remote-agent` and `remote-control start`. agy's telemetry goes to Google directly;
   turn off **Enable Telemetry** in `/config`. See [agy.md](./agy.md).

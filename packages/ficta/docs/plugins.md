@@ -828,7 +828,8 @@ The `builtin-agent-integrations` plugin currently provides:
   URL is the only override Pi reliably honors — its extension `registerProvider({ baseUrl })` patches
   model copies after load and never reaches the request layer. User-defined providers are preserved
   untouched; since they point at their own upstreams, ficta cannot route them.
-- `agy` — launches the Antigravity CLI with `CLOUD_CODE_URL` set to the proxy and `--no-server`
+- `agy` — opt-in (`optIn`: left out of shims, help, and launches until `FICTA_AGY_ENABLED` is on);
+  launches the Antigravity CLI with `CLOUD_CODE_URL` set to the proxy and `--no-server`
   (except for `agy acp`, which embeds its server already), so its Code Assist traffic is routed to
   `FICTA_CLOUDCODE_UPSTREAM`. Its `preflight` refuses invocations that use the shared server or
   remote agents. See [agy.md](./agy.md).

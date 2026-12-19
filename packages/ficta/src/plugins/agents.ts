@@ -189,6 +189,12 @@ export const agyAgent: AgentIntegration = {
   id: "builtin/agy",
   command: "agy",
   label: "Antigravity CLI",
+  // Opt-in for now: it routes a Google consumer subscription's private Code Assist API, which the
+  // user should choose deliberately. See docs/agy.md.
+  optIn: {
+    env: "FICTA_AGY_ENABLED",
+    hint: "set FICTA_AGY_ENABLED=1, or `agy = true` under [agents] in ~/.ficta/config.toml",
+  },
   description:
     "Sets CLOUD_CODE_URL so agy's own Code Assist traffic (Google subscription) goes through ficta, in an embedded server",
   shouldBypass: (args) =>
