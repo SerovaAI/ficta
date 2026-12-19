@@ -112,15 +112,37 @@ describe("Gemini request redaction", () => {
     );
   });
 
-  it("reports a registered value inside a path in an opaque field as a leak", async () => {
+  it("lets a registered plain value through agy's ids, which are never rewritten", async () => {
     const eng = new ProtectionEngine({
       config: { surrogate: { key: KEY }, detectors: { secretShapes: false, pii: false } },
       plugins: [],
-      values: [{ name: "GCP_PROJECT", value: "private-project", source: ".env", kind: "secret", confidence: "exact" }],
+      values: [
+        { name: "GOOGLE_CLOUD_PROJECT", value: "private-project", source: ".env", kind: "secret", confidence: "exact" },
+      ],
     });
-    const body = JSON.stringify({ project: "projects/private-project", request: { contents: [], sessionId: "1" } });
-    const { leaks } = await eng.beginRequest().redactBodyDetailed(body, { path: CC_PATH });
-    expect(leaks).toBe(1);
+    for (const project of ["private-project", "projects/private-project"]) {
+      const body = JSON.stringify({ project, request: { contents: [], sessionId: "1" } });
+      const { leaks, body: out } = await eng.beginRequest().redactBodyDetailed(body, { path: CC_PATH });
+      expect(leaks).toBe(0);
+      expect(out).toBe(body);
+    }
+  });
+
+  it("still blocks a credential-shaped registered value in agy's ids, inside a path or not", async () => {
+    const token = "sk-live-Hq4vT9mZ2cXy81aB";
+    const eng = new ProtectionEngine({
+      config: { surrogate: { key: KEY }, detectors: { secretShapes: false, pii: false } },
+      plugins: [],
+      values: [{ name: "KEY", value: token, source: ".env", kind: "secret", confidence: "exact" }],
+    });
+    for (const [field, value] of [
+      ["project", `projects/${token}`],
+      ["requestId", token],
+    ] as const) {
+      const body = JSON.stringify({ [field]: value, request: { contents: [], sessionId: "1" } });
+      const { leaks } = await eng.beginRequest().redactBodyDetailed(body, { path: CC_PATH });
+      expect(leaks).toBe(1);
+    }
   });
 
   it("keeps Go's escapes in a string it rewrites", async () => {

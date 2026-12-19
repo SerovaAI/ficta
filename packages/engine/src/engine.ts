@@ -67,6 +67,7 @@ import {
   stripRestoreMarkers,
   type SurrogateTable,
   Vault,
+  looksLikeCredentialMaterial,
   rawJsonBody,
   visitBodyLeaves,
 } from "./vault.js";
@@ -812,26 +813,33 @@ class ProtectionRequestScope implements RequestScope {
 
     const redactedBody = renderBodyDocument(document, replacements);
     this.safeFieldMemo.clear(); // every registration for this request is done; hit labels are checked below
-    const leakValues = this.vault.leakValues(redactedBody);
+    // Opaque Gemini fields (agy's ids, Google's thought signatures) are never rewritten, and Google
+    // issued or already holds what is in them: a plain value there, such as the account's project ID
+    // matching a registered GOOGLE_CLOUD_PROJECT, leaks nothing, and blocking it would only break
+    // every request. They are left out of the leak scan except for credential-shaped values, which
+    // block the request wherever they appear (no path exception, since nothing there is rewritten).
+    const opaqueLeaves = wire === "gemini" ? document.leaves.filter(isGeminiOpaqueLeaf) : [];
+    const scannedBody =
+      opaqueLeaves.length === 0
+        ? redactedBody
+        : renderBodyDocument(
+            document,
+            new Map([...replacements, ...opaqueLeaves.map((leaf) => [leaf.index, ""] as const)]),
+          );
+    const leakValues = this.vault.leakValues(scannedBody);
     const leakValueSet = new Set(leakValues);
-    if (wire === "gemini") {
-      // Opaque Gemini fields are never rewritten, so the leak gate is their only protection, and the
-      // path exception (a plain name inside a path is left in place in content) does not apply: a
-      // registered value in `projects/<value>` is a leak there.
-      for (const leaf of document.leaves) {
-        if (!isGeminiOpaqueLeaf(leaf)) continue;
-        for (const value of this.vault.leakValues(leaf.text, false)) {
-          if (leakValueSet.has(value)) continue;
-          leakValueSet.add(value);
-          leakValues.push(value);
-        }
+    for (const leaf of opaqueLeaves) {
+      for (const value of this.vault.leakValues(leaf.text, false)) {
+        if (leakValueSet.has(value) || !looksLikeCredentialMaterial(value)) continue;
+        leakValueSet.add(value);
+        leakValues.push(value);
       }
     }
     const leakOwners = entityOwners(allClaims);
     // The string catalog catches exact known surfaces. Re-scan the already-redacted body against
     // logical entity policy as an independent backstop for case/whitespace variants that were not
     // admitted to the catalog because downstream resolution/catalog registration missed them.
-    for (const [surface, owner] of entityPolicyLeakOwners(redactedBody, allClaims, this.vault)) {
+    for (const [surface, owner] of entityPolicyLeakOwners(scannedBody, allClaims, this.vault)) {
       if (!leakValueSet.has(surface)) {
         leakValueSet.add(surface);
         leakValues.push(surface);
