@@ -43,6 +43,7 @@ const CORE_CONFIG_BINDINGS: readonly ConfigBinding[] = [
   { env: "FICTA_ANTHROPIC_UPSTREAM", path: ["upstreams", "anthropic"], kind: "string" },
   { env: "FICTA_OPENAI_UPSTREAM", path: ["upstreams", "openai"], kind: "string" },
   { env: "FICTA_CHATGPT_UPSTREAM", path: ["upstreams", "chatgpt"], kind: "string" },
+  { env: "FICTA_CLOUDCODE_UPSTREAM", path: ["upstreams", "cloudcode"], kind: "string" },
   { env: "FICTA_UPSTREAM", path: ["upstreams", "forced"], kind: "string" },
   { env: "FICTA_ALLOW_CUSTOM_UPSTREAM", path: ["upstreams", "allow_custom"], kind: "boolean" },
 ];

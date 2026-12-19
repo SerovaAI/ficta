@@ -13,6 +13,9 @@ const DEFAULT_UPSTREAMS = {
   openai: "https://api.openai.com",
   // Codex on ChatGPT/OAuth auth talks to the ChatGPT backend, not the API.
   chatgpt: "https://chatgpt.com",
+  // Antigravity (agy) on a Google subscription talks to the Code Assist backend. This is the host agy
+  // itself uses by default; forwarding anywhere else would make proxied traffic differ from agy's own.
+  cloudcode: "https://daily-cloudcode-pa.googleapis.com",
 } as const;
 
 const DEFAULT_UPSTREAM_ORIGINS = new Set(Object.values(DEFAULT_UPSTREAMS).map((url) => new URL(url).origin));
@@ -24,7 +27,7 @@ const DEFAULT_LOG_TRACE_RETAIN_HOURS = 24;
 export interface Config {
   host: string;
   port: number;
-  upstreams: { anthropic: string; openai: string; chatgpt: string };
+  upstreams: { anthropic: string; openai: string; chatgpt: string; cloudcode: string };
   forcedUpstream?: string;
   allowCustomUpstream: boolean;
   logDir: string;
@@ -54,6 +57,7 @@ export function loadConfig(): Config {
       anthropic: process.env.FICTA_ANTHROPIC_UPSTREAM ?? DEFAULT_UPSTREAMS.anthropic,
       openai: process.env.FICTA_OPENAI_UPSTREAM ?? DEFAULT_UPSTREAMS.openai,
       chatgpt: process.env.FICTA_CHATGPT_UPSTREAM ?? DEFAULT_UPSTREAMS.chatgpt,
+      cloudcode: process.env.FICTA_CLOUDCODE_UPSTREAM ?? DEFAULT_UPSTREAMS.cloudcode,
     },
     // Override routing entirely (handy for testing with loopback upstreams).
     forcedUpstream: process.env.FICTA_UPSTREAM,
@@ -110,6 +114,12 @@ export function resolveTarget(
   const t = (base: string, path: string, note: string) => ({ url: base + path + search, note });
   if (cfg.forcedUpstream) return t(cfg.forcedUpstream, pathname, "forced");
 
+  // Antigravity's Code Assist RPCs (`/v1internal:<method>`), model calls and housekeeping alike. Checked
+  // first: they carry a Google OAuth token, which must never fall through to another provider.
+  if (pathname.startsWith("/v1internal:") || pathname.startsWith("/v1internal/")) {
+    return t(cfg.upstreams.cloudcode, pathname, "cloudcode");
+  }
+
   const oauth = headers.has("chatgpt-account-id"); // Codex ChatGPT/OAuth
 
   // Already a ChatGPT-backend path (Codex housekeeping) → passthrough to chatgpt.
@@ -154,9 +164,13 @@ export function upstreamPolicyIssue(cfg: Config, target: string): string | undef
 }
 
 export function configuredUpstreamPolicyIssues(cfg: Config): string[] {
-  const bases = [cfg.forcedUpstream, cfg.upstreams.anthropic, cfg.upstreams.openai, cfg.upstreams.chatgpt].filter(
-    (value): value is string => Boolean(value),
-  );
+  const bases = [
+    cfg.forcedUpstream,
+    cfg.upstreams.anthropic,
+    cfg.upstreams.openai,
+    cfg.upstreams.chatgpt,
+    cfg.upstreams.cloudcode,
+  ].filter((value): value is string => Boolean(value));
   return [
     ...new Set(bases.map((base) => upstreamPolicyIssue(cfg, base)).filter((issue): issue is string => Boolean(issue))),
   ];

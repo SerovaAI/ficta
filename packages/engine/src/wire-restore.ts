@@ -21,6 +21,8 @@ export function sseRestoreAdapterFor(wire: Wire): SseRestoreAdapter {
       return OPENAI_CHAT_ADAPTER;
     case "openai-responses":
       return OPENAI_RESPONSES_ADAPTER;
+    case "gemini":
+      return GEMINI_ADAPTER;
     default:
       return NOOP_ADAPTER;
   }
@@ -45,6 +47,8 @@ export function bufferedRestoreAdapterFor(wire: Wire): BufferedRestoreAdapter {
       return OPENAI_CHAT_BUFFERED_ADAPTER;
     case "openai-responses":
       return OPENAI_RESPONSES_BUFFERED_ADAPTER;
+    case "gemini":
+      return GEMINI_BUFFERED_ADAPTER;
     default:
       return NOOP_BUFFERED_RESTORE_ADAPTER;
   }
@@ -352,4 +356,102 @@ function openAiResponseArgumentsKey(data: Record<string, unknown>): string {
 
 function openAiResponseInputKey(data: Record<string, unknown>): string {
   return `openai-responses:${String(data.item_id ?? data.output_index ?? "")}:input`;
+}
+
+// ---------------------------------------------------------------- Gemini
+
+/**
+ * A Gemini response payload: `{ candidates: [...] }` from the public API, or the same wrapped as
+ * `{ response: {...} }` by the Code Assist backend Antigravity uses. Returns the inner payload and
+ * whether it was wrapped, so a synthetic flush event can keep the client's envelope.
+ */
+function geminiPayload(data: Record<string, unknown>): { payload: Record<string, unknown>; wrapped: boolean } {
+  return isRecord(data.response) ? { payload: data.response, wrapped: true } : { payload: data, wrapped: false };
+}
+
+function geminiCandidates(data: unknown): { index: unknown; parts: Record<string, unknown>[] }[] {
+  if (!isRecord(data)) return [];
+  const { payload } = geminiPayload(data);
+  if (!Array.isArray(payload.candidates)) return [];
+  const out: { index: unknown; parts: Record<string, unknown>[] }[] = [];
+  for (const [position, candidate] of payload.candidates.entries()) {
+    if (!isRecord(candidate)) continue;
+    const content = candidate.content;
+    const parts = isRecord(content) && Array.isArray(content.parts) ? content.parts.filter(isRecord) : [];
+    out.push({ index: candidate.index ?? position, parts });
+  }
+  return out;
+}
+
+function geminiHasFunctionCall(data: unknown): boolean {
+  return geminiCandidates(data).some(({ parts }) => parts.some((part) => isRecord(part.functionCall)));
+}
+
+const GEMINI_BUFFERED_ADAPTER: BufferedRestoreAdapter = {
+  // Gemini function calls arrive whole: candidates[].content.parts[].functionCall.args is an object
+  // (scanned via stringify, never rewritten). A non-SSE streamGenerateContent answers with a JSON
+  // array of such payloads, so arrays are walked too.
+  toolArgumentTexts(body) {
+    const regions: string[] = [];
+    for (const item of Array.isArray(body) ? body : [body]) {
+      for (const { parts } of geminiCandidates(item)) {
+        for (const part of parts) {
+          if (!isRecord(part.functionCall) || part.functionCall.args === undefined) continue;
+          const text = JSON.stringify(part.functionCall.args);
+          if (text) regions.push(text);
+        }
+      }
+    }
+    return regions;
+  },
+};
+
+const GEMINI_ADAPTER: SseRestoreAdapter = {
+  fragments(data, eventName) {
+    if (!isRecord(data)) return [];
+    // An event carrying a function call goes through the complete-payload path instead, so its
+    // arguments get the restore-into-tools policy. Any text beside it is restored there as well.
+    if (geminiHasFunctionCall(data)) return [];
+    const fragments: StreamingTextFragment[] = [];
+    for (const { index, parts } of geminiCandidates(data)) {
+      for (const part of parts) {
+        if (typeof part.text !== "string") continue;
+        const thought = part.thought === true;
+        fragments.push({
+          kind: "text",
+          key: `gemini:${String(index)}:${thought ? "thought" : "text"}`,
+          value: part.text,
+          eventName,
+          setValue: (value) => {
+            part.text = value;
+          },
+          flushData: (value) => geminiTextData(data, index, value, thought),
+        });
+      }
+    }
+    return fragments;
+  },
+  // Gemini sends `finishReason` in the same event as the last text, so flushing on it would emit a
+  // held surrogate prefix before the rest of the token in that very event. Held text flushes at the
+  // end of the stream instead, or before an event carrying a function call (which takes the
+  // complete-payload path and so cannot continue a held fragment).
+  stopPrefixes(data) {
+    return geminiHasFunctionCall(data) ? ["gemini:"] : [];
+  },
+};
+
+/** A text-only event in the client's own envelope, carrying a flushed tail. */
+function geminiTextData(
+  source: Record<string, unknown>,
+  index: unknown,
+  text: string,
+  thought: boolean,
+): Record<string, unknown> {
+  const { payload, wrapped } = geminiPayload(source);
+  const { candidates: _candidates, usageMetadata: _usage, ...rest } = payload;
+  const part: Record<string, unknown> = thought ? { text, thought: true } : { text };
+  const inner = { ...rest, candidates: [{ index, content: { role: "model", parts: [part] } }] };
+  if (!wrapped) return inner;
+  const { response: _response, ...outer } = source;
+  return { ...outer, response: inner };
 }

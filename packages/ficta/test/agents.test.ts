@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   agentCommands,
+  agyAgent,
   claudeAgent,
   codexAgent,
   codexPersistedFictaCleanupOverrides,
@@ -405,5 +406,65 @@ describe("agent integration plugins", () => {
     expect(out.providers.openai.baseUrl).toBe(`${BASE}/v1`);
     expect(out.providers["openai-codex"].baseUrl).toBe(`${BASE}/backend-api`);
     expect(out.providers.minimax.baseUrl).toBe("https://api.minimax.io/anthropic");
+  });
+});
+
+describe("Antigravity (agy) integration", () => {
+  const ctx = (args: string[]) => ({
+    baseUrl: `${BASE}/__ficta_l/tok`,
+    args,
+    realExecutable: "/opt/agy",
+    env: { HOME: "/home/u" },
+    cwd: "/w",
+  });
+
+  it("is a built-in agent command", () => {
+    expect(agentCommands()).toContain("agy");
+    expect(findAgentIntegration("agy")?.label).toBe("Antigravity CLI");
+  });
+
+  it("routes Code Assist through ficta via CLOUD_CODE_URL in an embedded server, token out of argv", () => {
+    const plan = agyAgent.configureLaunch(ctx(["-p", "hi"]));
+    expect(plan.env.CLOUD_CODE_URL).toBe(`${BASE}/__ficta_l/tok`);
+    expect(plan.args).toEqual(["--no-server", "-p", "hi"]);
+    expect(plan.args.join(" ")).not.toContain("tok");
+    expect(plan.executable).toBe("/opt/agy");
+  });
+
+  it("does not add --no-server twice, or to acp, which has no such flag", () => {
+    expect(agyAgent.configureLaunch(ctx(["--no-server", "-c"])).args).toEqual(["--no-server", "-c"]);
+    expect(agyAgent.configureLaunch(ctx(["acp"])).args).toEqual(["acp"]);
+  });
+
+  it("passes non-model subcommands straight through", () => {
+    for (const args of [
+      ["login"],
+      ["models"],
+      ["usage"],
+      ["plugin", "list"],
+      ["--version"],
+      ["remote-control", "status"],
+    ]) {
+      expect(agyAgent.shouldBypass?.(args)).toBe(true);
+    }
+    for (const args of [[], ["-p", "hi"], ["acp"], ["--conversation", "x"], ["remote-control", "start"]]) {
+      expect(agyAgent.shouldBypass?.(args)).toBe(false);
+    }
+  });
+
+  it("refuses invocations whose model traffic cannot pass through ficta", () => {
+    for (const args of [["--server"], ["--remote-agent", "-p", "x"], ["agentview"], ["remote-control", "start"]]) {
+      expect(agyAgent.preflight?.(args, {})?.level).toBe("block");
+    }
+  });
+
+  it("warns that a session's remote-control mirror is not redacted", () => {
+    expect(agyAgent.preflight?.(["--remote-control"], {})?.level).toBe("warn");
+    expect(agyAgent.preflight?.(["-p", "hi"], {})).toBeUndefined();
+  });
+
+  it("treats --output-format json as machine-readable", () => {
+    expect(agyAgent.isMachineReadable?.(["-p", "x", "--output-format", "stream-json"])).toBe(true);
+    expect(agyAgent.isMachineReadable?.(["-p", "x"])).toBe(false);
   });
 });

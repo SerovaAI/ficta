@@ -5,6 +5,20 @@ const cfg = loadConfig();
 const H = (o: Record<string, string>) => new Headers(o);
 
 describe("resolveTarget", () => {
+  it("Antigravity Code Assist (/v1internal:*) → daily-cloudcode-pa, path and query untouched", () => {
+    const r = resolveTarget(cfg, "/v1internal:streamGenerateContent", "?alt=sse", H({ authorization: "Bearer g" }));
+    expect(r.url).toBe("https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse");
+    expect(r.note).toBe("cloudcode");
+  });
+
+  it("never sends a Code Assist RPC to another provider, whatever it is named", () => {
+    for (const path of ["/v1internal:fetchAvailableModels", "/v1internal:countTokens", "/v1internal/models"]) {
+      expect(resolveTarget(cfg, path, "", H({ "anthropic-version": "x" })).url).toContain(
+        "https://daily-cloudcode-pa.googleapis.com/",
+      );
+    }
+  });
+
   it("Claude → Anthropic", () => {
     expect(resolveTarget(cfg, "/v1/messages", "", H({})).url).toContain("api.anthropic.com/v1/messages");
   });

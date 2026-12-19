@@ -71,7 +71,7 @@ import {
   visitBodyLeaves,
 } from "./vault.js";
 import { isClaudeCodeUserId } from "./client-identifiers.js";
-import type { Wire } from "./wire.js";
+import { type Wire, wireOf } from "./wire.js";
 import type { VaultStore } from "./vault-store.js";
 import { bufferedRestoreAdapterFor, sseRestoreAdapterFor } from "./wire-restore.js";
 
@@ -598,11 +598,12 @@ class ProtectionRequestScope implements RequestScope {
     await this.persistence?.hydrate();
     const seen = this.seenLeaves;
     const hashes = seen ? document.leaves.map((leaf) => leafHash(leaf.text)) : [];
+    const wire = wireOf(ctx.path ?? "");
     const freshLeaves = (seen ? document.leaves.filter((_, i) => !seen.has(hashes[i] ?? "")) : document.leaves).filter(
-      (leaf) => !isClientIdentifierLeaf(leaf),
+      (leaf) => !isClientIdentifierLeaf(leaf, wire),
     );
     const freshContentLeaves = freshLeaves.filter((leaf) => leaf.kind !== "key");
-    const structuralLeaves = document.leaves.filter((leaf) => !isClientIdentifierLeaf(leaf));
+    const structuralLeaves = document.leaves.filter((leaf) => !isClientIdentifierLeaf(leaf, wire));
     const detection = await this.detectBodyValues(freshContentLeaves, freshLeaves, structuralLeaves, {
       ...detectCtx,
       surface: "body",
@@ -672,7 +673,10 @@ class ProtectionRequestScope implements RequestScope {
     if (allClaims.length > MAX_BODY_ENTITIES) throw new RedactionInvariantError("body entity limit exceeded");
     occurrences.push(
       ...expandEntities(
-        document.leaves.map((leaf) => leaf.text),
+        // Gemini's opaque leaves (envelope ids, thought signatures) are not rewritten at all: a short
+        // value found elsewhere can occur in a base64 signature by chance, and an edited signature or
+        // id breaks the request. A registered value there still fails the leak gate below.
+        document.leaves.map((leaf) => (wire === "gemini" && isGeminiOpaqueLeaf(leaf) ? "" : leaf.text)),
         allClaims,
       ),
     );
@@ -801,7 +805,8 @@ class ProtectionRequestScope implements RequestScope {
       document.leaves.forEach((leaf, i) => {
         const hash = hashes[i];
         // An exempted leaf was never scanned, so its text must not count as screened for later leaves.
-        if (hash !== undefined && !destroyedLeaves.has(leaf.index) && !isClientIdentifierLeaf(leaf)) seen.add(hash);
+        if (hash !== undefined && !destroyedLeaves.has(leaf.index) && !isClientIdentifierLeaf(leaf, wire))
+          seen.add(hash);
       });
     }
 
@@ -1391,10 +1396,34 @@ class ProtectionRequestScope implements RequestScope {
  * CLAUDE_CODE_EXTRA_METADATA, another client's free-form id) is screened as usual, and registered
  * values are replaced there either way, because exact replacement does not depend on detection.
  */
-function isClientIdentifierLeaf(leaf: BodyLeaf): boolean {
+/**
+ * Leaves detectors skip: client identifiers the provider reads and the model never sees, and opaque
+ * provider data. Registered values are still replaced in them (exact matching covers every leaf); only
+ * detection is skipped, so a detector false positive cannot rewrite an id and break the request or make
+ * it stand out to the provider.
+ */
+function isClientIdentifierLeaf(leaf: BodyLeaf, wire: Wire): boolean {
+  if (wire === "gemini" && isGeminiOpaqueLeaf(leaf)) return true;
   if (leaf.kind !== "value" || leaf.inJsonText === true || leaf.path.length !== 2) return false;
   if (leaf.path[0] !== "metadata" || leaf.path[1] !== "user_id") return false;
   return isClaudeCodeUserId(leaf.text);
+}
+
+/** Gemini Code Assist envelope fields (Antigravity) around `request`: routing and client identifiers. */
+const GEMINI_ENVELOPE_FIELDS: ReadonlySet<string> = new Set(["project", "requestId", "requestType", "userAgent"]);
+
+/**
+ * Gemini leaves that are not conversation content: the Code Assist envelope's ids, `request.labels`
+ * and `request.sessionId`, and every `thoughtSignature` (an opaque blob the provider minted and
+ * verifies when it is sent back).
+ */
+function isGeminiOpaqueLeaf(leaf: BodyLeaf): boolean {
+  if (leaf.kind !== "value" || leaf.inJsonText === true) return false;
+  const path = leaf.path;
+  if (path[path.length - 1] === "thoughtSignature") return true;
+  if (path.length === 1) return typeof path[0] === "string" && GEMINI_ENVELOPE_FIELDS.has(path[0]);
+  if (path[0] !== "request") return false;
+  return (path.length === 2 && path[1] === "sessionId") || (path.length === 3 && path[1] === "labels");
 }
 
 /** A JSON body is read literal by literal from its raw text (see {@link rawJsonBody}). */

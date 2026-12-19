@@ -85,7 +85,13 @@ export const configSchema = z.object({
     transport: z.object({
       host: z.string(),
       port: count,
-      upstreams: z.object({ anthropic: z.string(), openai: z.string(), chatgpt: z.string() }),
+      upstreams: z.object({
+        anthropic: z.string(),
+        openai: z.string(),
+        chatgpt: z.string(),
+        /** Antigravity's Code Assist backend. Optional: proxies older than this field omit it. */
+        cloudcode: z.string().optional(),
+      }),
       forcedUpstream: z.string().optional(),
       allowCustomUpstream: z.boolean(),
       logLevel: z.enum(["silent", "error", "warn", "info", "debug", "trace"]),

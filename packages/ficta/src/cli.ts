@@ -1,6 +1,6 @@
 // ficta <agent> [args...]
 // Starts an ephemeral redaction proxy and launches the agent pointed at it.
-// `ficta install` adds shell shims so users can keep typing `claude` / `codex` / `pi`.
+// `ficta install` adds shell shims so users can keep typing `claude` / `codex` / `pi` / `agy`.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";

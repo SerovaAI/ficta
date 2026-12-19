@@ -78,7 +78,7 @@ export interface DoctorReport {
     restoreProse: RestoreIntoToolsPolicy;
     entityPriority?: readonly string[];
     destroyCategories?: readonly string[] | "*";
-    upstreams: { anthropic: string; openai: string; chatgpt: string };
+    upstreams: { anthropic: string; openai: string; chatgpt: string; cloudcode?: string };
     forcedUpstream?: string;
     allowCustomUpstream: boolean;
   };
@@ -417,6 +417,7 @@ export function renderDoctorReport(report: DoctorReport): string {
   lines.push(`  anthropic: ${report.config.upstreams.anthropic}`);
   lines.push(`  openai:    ${report.config.upstreams.openai}`);
   lines.push(`  chatgpt:   ${report.config.upstreams.chatgpt}`);
+  if (report.config.upstreams.cloudcode) lines.push(`  cloudcode: ${report.config.upstreams.cloudcode}`);
   lines.push("");
 
   const errors = report.issues.filter((issue) => issue.severity === "error");
@@ -525,6 +526,9 @@ function routeSummary(command: string): string {
       : "injects Codex custom provider for OpenAI-compatible traffic, disables Codex analytics";
   }
   if (command === "pi") return "routes Pi via an ephemeral PI_CODING_AGENT_DIR with a models.json base-URL override";
+  if (command === "agy") {
+    return "sets CLOUD_CODE_URL to the ephemeral ficta proxy and runs agy with --no-server; turn off Enable Telemetry in agy's /config, which uploads prompts to Google directly";
+  }
   return "agent integration supplies launch environment";
 }
 

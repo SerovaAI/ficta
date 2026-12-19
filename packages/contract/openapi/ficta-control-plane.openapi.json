@@ -1050,7 +1050,8 @@
                               "properties": {
                                 "anthropic": { "type": "string" },
                                 "openai": { "type": "string" },
-                                "chatgpt": { "type": "string" }
+                                "chatgpt": { "type": "string" },
+                                "cloudcode": { "type": "string" }
                               },
                               "required": ["anthropic", "openai", "chatgpt"]
                             },

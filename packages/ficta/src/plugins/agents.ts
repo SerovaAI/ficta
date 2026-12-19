@@ -159,11 +159,139 @@ export const piAgent: AgentIntegration = {
   },
 };
 
+/**
+ * Antigravity CLI subcommands that send no conversation content. They run as plain agy: the account
+ * calls some of them make (models, usage) go to Google exactly as they would without ficta.
+ */
+const AGY_NON_MODEL_COMMANDS = new Set([
+  "help",
+  "changelog",
+  "install",
+  "update",
+  "login",
+  "logout",
+  "models",
+  "usage",
+  "mcp",
+  "plugin",
+  "plugins",
+  "agent",
+  "agents",
+  "conversations",
+  "server",
+  "mic-serve",
+]);
+
+/** `agy acp` runs its own embedded server and takes no `--no-server` (it is a top-level flag only). */
+const AGY_EMBEDDED_SUBCOMMANDS = new Set(["acp"]);
+
+export const agyAgent: AgentIntegration = {
+  id: "builtin/agy",
+  command: "agy",
+  label: "Antigravity CLI",
+  description:
+    "Sets CLOUD_CODE_URL so agy's own Code Assist traffic (Google subscription) goes through ficta, in an embedded server",
+  shouldBypass: (args) =>
+    commonNonModelCommand(args) ||
+    AGY_NON_MODEL_COMMANDS.has(args[0] ?? "") ||
+    (args[0] === "remote-control" && args[1] !== "start"),
+  isMachineReadable: claudeMachineReadableCommand, // same --output-format json|stream-json flag
+  preflight: agyPreflight,
+  configureLaunch: ({ baseUrl, args, realExecutable, env }) => {
+    // agy reads CLOUD_CODE_URL for every Code Assist call (it logs "Overriding CloudCodeServerURL via
+    // CLOUD_CODE_URL") and keeps a base path, so the launch token rides in the URL as for Claude.
+    // Nothing else changes: agy signs in, builds every request and sends its own headers; ficta only
+    // rewrites conversation text in between. See docs/agy.md.
+    //
+    // By default agy attaches to a shared background server, which keeps the environment it started
+    // with: a server started outside ficta would send this session's traffic to Google directly. Run
+    // the language server embedded in this process instead.
+    const embedded = AGY_EMBEDDED_SUBCOMMANDS.has(args[0] ?? "") || args.includes("--no-server");
+    const launchArgs = embedded ? args : ["--no-server", ...args];
+    return {
+      executable: realExecutable,
+      args: launchArgs,
+      env: { ...env, CLOUD_CODE_URL: baseUrl },
+    };
+  },
+};
+
+/**
+ * Invocations whose model traffic cannot go through ficta. `--server` and `agentview` use the shared
+ * agy server, which sends model calls with the environment it started with; `--remote-agent` runs the
+ * conversation on Google's remote agents; `remote-control start` registers a daemon that outlives
+ * this launch's proxy. None of them sends model calls from this process through ficta: refuse them.
+ * A session's `--remote-control` mirrors it to Google's web and mobile clients over a channel ficta
+ * does not see, while its model calls still pass through ficta: warn.
+ */
+function agyPreflight(args: readonly string[]): AgentPreflightNotice | undefined {
+  const outside = (invocation: string) => [
+    `  To use it, run it outside ficta: FICTA_DISABLE=1 ${invocation}`,
+    "  That session's model traffic is not redacted.",
+  ];
+  if (args[0] === "agentview") {
+    return {
+      level: "block",
+      lines: [
+        "ficta: `agy agentview` cannot be protected by ficta.",
+        "  It works through the shared agy server, which sends model calls with the environment it",
+        "  started with, so prompts would go to Google without passing through ficta.",
+        "  Resume a conversation in a protected session instead: agy --conversation <id>",
+        ...outside("agy agentview"),
+      ],
+    };
+  }
+  if (args[0] === "remote-control") {
+    return {
+      level: "block",
+      lines: [
+        "ficta: `agy remote-control start` cannot be protected by ficta.",
+        "  It registers a long-running daemon, and ficta's proxy lives only as long as one agy",
+        "  session. Use `agy --remote-control` on a session instead (its transcript mirror is not",
+        "  redacted, its model calls are).",
+        ...outside("agy remote-control start"),
+      ],
+    };
+  }
+  if (args.includes("--server")) {
+    return {
+      level: "block",
+      lines: [
+        "ficta: `agy --server` cannot be protected by ficta.",
+        "  It attaches to a shared agy server that sends model calls with the environment it started",
+        "  with, so this session's prompts would go to Google without passing through ficta.",
+        ...outside("agy --server"),
+      ],
+    };
+  }
+  if (args.includes("--remote-agent")) {
+    return {
+      level: "block",
+      lines: [
+        "ficta: `agy --remote-agent` cannot be protected by ficta.",
+        "  Remote agents run the conversation on Google's servers, so no model call passes through",
+        "  this machine's ficta proxy.",
+        ...outside("agy --remote-agent"),
+      ],
+    };
+  }
+  if (args.includes("--remote-control")) {
+    return {
+      level: "warn",
+      lines: [
+        "⚠ ficta: agy remote control mirrors this session to Google's web and mobile clients over a",
+        "  channel ficta does not route. Model calls are still redacted; the mirrored transcript is not.",
+      ],
+    };
+  }
+  return undefined;
+}
+
 export const builtInAgentPlugin: AgentIntegrationPlugin = {
   kind: "agent-integration",
   name: "builtin-agent-integrations",
   description: "Launch adapters for supported coding agents",
-  agents: [claudeAgent, codexAgent, piAgent],
+  agents: [claudeAgent, codexAgent, piAgent, agyAgent],
 };
 
 const PI_NON_MODEL_COMMANDS = new Set(["install", "remove", "uninstall", "update", "list", "config"]);

@@ -46,7 +46,21 @@ export function buildPreservationInstruction(surrogates: readonly string[]): str
  * or safety keys. A surrogate that appears only here must not be listed in the preservation
  * instruction, or the instruction itself is the one place the model learns that token.
  */
-const NON_MODEL_FIELDS = ["metadata", "user", "safety_identifier", "prompt_cache_key", "service_tier"] as const;
+const NON_MODEL_FIELDS = [
+  "metadata",
+  "user",
+  "safety_identifier",
+  "prompt_cache_key",
+  "service_tier",
+  // Gemini Code Assist envelope (Antigravity): routing and client identifiers around `request`.
+  "project",
+  "requestId",
+  "requestType",
+  "userAgent",
+] as const;
+
+/** Fields inside the Gemini Code Assist `request` the model never sees. */
+const GEMINI_ENVELOPE_REQUEST_FIELDS = ["labels", "sessionId"] as const;
 
 /**
  * The part of a JSON request body the model reads: the body without {@link NON_MODEL_FIELDS}. Used
@@ -62,11 +76,18 @@ export function modelVisibleText(body: string): string {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
   const visible: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
   for (const field of NON_MODEL_FIELDS) delete visible[field];
+  const request = visible.request;
+  if (request && typeof request === "object" && !Array.isArray(request)) {
+    const inner: Record<string, unknown> = { ...(request as Record<string, unknown>) };
+    for (const field of GEMINI_ENVELOPE_REQUEST_FIELDS) delete inner[field];
+    visible.request = inner;
+  }
   return JSON.stringify(visible);
 }
 
 export function withPreservationInstruction(body: string, wire: Wire, surrogates: readonly string[]): string {
   if (wire === "unknown" || surrogates.length === 0) return body;
+  if (wire === "gemini") return withGeminiPreservationInstruction(body, buildPreservationInstruction(surrogates));
 
   let parsed: unknown;
   try {
@@ -118,4 +139,98 @@ export function withPreservationInstruction(body: string, wire: Wire, surrogates
   }
 
   return JSON.stringify(obj);
+}
+
+/**
+ * Gemini: APPEND a text part to `systemInstruction.parts` (inside `request` for the Code Assist
+ * envelope Antigravity sends). Like the Anthropic case, the client's own system text and its order
+ * stay untouched. Unlike the other wires the body is not re-serialized: the part is spliced into the
+ * raw text, so every other byte the client sent (Go's JSON escaping, field order, number formatting)
+ * reaches the provider as the client wrote it. A body with no `systemInstruction.parts` array is
+ * returned unchanged.
+ */
+function withGeminiPreservationInstruction(body: string, instruction: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
+  const request = (parsed as Record<string, unknown>).request;
+  const enveloped = Boolean(request && typeof request === "object" && !Array.isArray(request));
+  const span = rawArraySpan(
+    body,
+    enveloped ? ["request", "systemInstruction", "parts"] : ["systemInstruction", "parts"],
+  );
+  if (!span) return body;
+  const empty = body.slice(span.open + 1, span.close).trim() === "";
+  const part = `${empty ? "" : ","}{"text":${goJsonString(instruction)}}`;
+  return body.slice(0, span.close) + part + body.slice(span.close);
+}
+
+/** JSON-encode a string the way Go's encoding/json does (HTML-safe escapes, U+2028/2029 escaped). */
+function goJsonString(text: string): string {
+  return JSON.stringify(text)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/**
+ * Offsets of the `[` and `]` of the array at `path` (object keys only) in raw JSON text, or undefined
+ * when there is none. A small structural scan: strings are skipped whole, so brackets inside them
+ * never count. Duplicate keys resolve to the first occurrence.
+ */
+function rawArraySpan(text: string, path: readonly string[]): { open: number; close: number } | undefined {
+  interface Frame {
+    readonly kind: "{" | "[";
+    readonly matches: boolean;
+    key?: string;
+    expectKey: boolean;
+  }
+  const stack: Frame[] = [];
+  let open = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const top = stack[stack.length - 1];
+      if (top?.kind === "{" && top.expectKey) {
+        try {
+          top.key = JSON.parse(text.slice(i, j + 1)) as string;
+        } catch {
+          return undefined;
+        }
+        top.expectKey = false;
+      }
+      i = j;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      const parent = stack[stack.length - 1];
+      const depth = stack.length; // path segments matched so far by the parents
+      const matches =
+        parent === undefined ||
+        (parent.matches && parent.kind === "{" && depth - 1 < path.length && parent.key === path[depth - 1]);
+      stack.push({ kind: ch, matches, expectKey: ch === "{" });
+      if (ch === "[" && matches && depth === path.length && open < 0) open = i;
+      continue;
+    }
+    if (ch === "}" || ch === "]") {
+      if (ch === "]" && open >= 0 && stack.length === path.length + 1 && stack[stack.length - 1]?.matches) {
+        return { open, close: i };
+      }
+      stack.pop();
+      continue;
+    }
+    if (ch === ",") {
+      const top = stack[stack.length - 1];
+      if (top?.kind === "{") top.expectKey = true;
+    }
+  }
+  return undefined;
 }

@@ -289,7 +289,7 @@ export interface ProxyConfigPosture {
   transport: {
     host: string;
     port: number;
-    upstreams: { anthropic: string; openai: string; chatgpt: string };
+    upstreams: { anthropic: string; openai: string; chatgpt: string; cloudcode?: string };
     forcedUpstream?: string;
     allowCustomUpstream: boolean;
     logLevel: ProxyLogLevel;

@@ -64,7 +64,7 @@ export async function runSetup(opts: SetupOptions): Promise<void> {
     process.env.FICTA_PII_ENABLED !== "0",
   );
 
-  // Second surface: launched coding agents (claude/codex/pi). Off by default even when the proxy toggle
+  // Second surface: launched coding agents (claude/codex/pi/agy). Off by default even when the proxy toggle
   // is on, because tokenizing an email inside code you're editing is rarely wanted. Only ask when the
   // proxy toggle is on, since [pii] agents is a no-op without [pii] enabled.
   const piiValues: Record<string, string> = {
@@ -74,7 +74,7 @@ export async function runSetup(opts: SetupOptions): Promise<void> {
   };
   if (piiEnabled) {
     const piiAgents = await promptConfirm(
-      "PII detection: also redact PII for coding-agent launches (claude/codex/pi)? Off by default.",
+      "PII detection: also redact PII for coding-agent launches (claude/codex/pi/agy)? Off by default.",
       envFlag(process.env.FICTA_PII_AGENTS),
     );
     piiValues.FICTA_PII_AGENTS = piiAgents ? "1" : "0";
@@ -140,7 +140,7 @@ export async function runSetup(opts: SetupOptions): Promise<void> {
   };
   if (secretShapesEnabled) {
     const secretShapesAgents = await promptConfirm(
-      "Secret-shape detection: also redact token-shaped values for coding-agent launches (claude/codex/pi)? On by default.",
+      "Secret-shape detection: also redact token-shaped values for coding-agent launches (claude/codex/pi/agy)? On by default.",
       envEnabled(process.env.FICTA_SECRET_SHAPES_AGENTS, true),
     );
     secretShapeValues.FICTA_SECRET_SHAPES_AGENTS = secretShapesAgents ? "1" : "0";
@@ -183,7 +183,7 @@ export async function runSetup(opts: SetupOptions): Promise<void> {
     note(`${error.message}\nFix the key file or remove surrogate.key_file, then rerun setup.`, "Surrogate key");
   }
 
-  const install = await promptConfirm("Agent shims: install/update claude/codex/pi shims now?", true);
+  const install = await promptConfirm("Agent shims: install/update claude/codex/pi/agy shims now?", true);
   if (install) {
     const result = installShims({ agents: opts.supportedAgents, force: false, updateShell: true });
     const lines = [`shim dir: ${result.shimDir}`, `${result.launcher.status} ficta launcher: ${result.launcher.path}`];
