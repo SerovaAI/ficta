@@ -470,6 +470,21 @@ describe("Antigravity (agy) integration", () => {
     }
   });
 
+  it("reads flags the way agy parses them, not prompt text", () => {
+    for (const args of [
+      ["-p", "--server"],
+      ["--print=--remote-agent"],
+      ["-p", "x", "--", "--server"],
+      ["--model", "-h"],
+    ]) {
+      expect(agyAgent.preflight?.(args, {})).toBeUndefined();
+      expect(agyAgent.shouldBypass?.(args)).toBe(false);
+    }
+    expect(agyAgent.preflight?.(["-p", "--remote-control"], {})).toBeUndefined();
+    expect(agyAgent.preflight?.(["--model", "m", "--server"], {})?.level).toBe("block");
+    expect(agyAgent.shouldBypass?.(["--model", "m", "--help"])).toBe(true);
+  });
+
   it("warns that a session's remote-control mirror is not redacted", () => {
     expect(agyAgent.preflight?.(["--remote-control"], {})?.level).toBe("warn");
     expect(agyAgent.preflight?.(["-p", "hi"], {})).toBeUndefined();

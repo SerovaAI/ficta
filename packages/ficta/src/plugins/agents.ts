@@ -198,7 +198,7 @@ export const agyAgent: AgentIntegration = {
   description:
     "Sets CLOUD_CODE_URL so agy's own Code Assist traffic (Google subscription) goes through ficta, in an embedded server",
   shouldBypass: (args) =>
-    commonNonModelCommand(args) ||
+    agyOptions(args).some((flag) => ["--help", "-h", "--version", "-v"].includes(flag)) ||
     AGY_NON_MODEL_COMMANDS.has(args[0] ?? "") ||
     (args[0] === "remote-control" && args[1] !== "start"),
   isMachineReadable: claudeMachineReadableCommand, // same --output-format json|stream-json flag
@@ -222,6 +222,49 @@ export const agyAgent: AgentIntegration = {
     };
   },
 };
+
+/** agy's top-level flags that take a value (from `agy --help`; `-p` errors "flag needs an argument"). */
+const AGY_VALUE_FLAGS = new Set([
+  "--add-dir",
+  "--agent",
+  "--conversation",
+  "-r",
+  "--resume",
+  "--effort",
+  "--hub-port",
+  "--input-format",
+  "--json-schema",
+  "--log-file",
+  "--mode",
+  "--model",
+  "--output-format",
+  "-p",
+  "--print",
+  "--prompt",
+  "-i",
+  "--prompt-interactive",
+  "--print-timeout",
+  "--project",
+  "--settings",
+]);
+
+/**
+ * The flag names agy itself would parse, so a prompt such as `-p "--server"` is not read as a flag.
+ * Like Go's flag package, parsing stops at `--` or the first non-flag argument, and a value flag
+ * consumes the next argument unless written `--flag=value`.
+ */
+export function agyOptions(args: readonly string[]): string[] {
+  const flags: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "--" || !arg.startsWith("-") || arg === "-") break;
+    const eq = arg.indexOf("=");
+    const name = eq === -1 ? arg : arg.slice(0, eq);
+    flags.push(name);
+    if (eq === -1 && AGY_VALUE_FLAGS.has(name)) i++;
+  }
+  return flags;
+}
 
 /**
  * Invocations whose model traffic cannot go through ficta. `--server` and `agentview` use the shared
@@ -260,7 +303,8 @@ function agyPreflight(args: readonly string[]): AgentPreflightNotice | undefined
       ],
     };
   }
-  if (args.includes("--server")) {
+  const flags = agyOptions(args);
+  if (flags.includes("--server")) {
     return {
       level: "block",
       lines: [
@@ -271,7 +315,7 @@ function agyPreflight(args: readonly string[]): AgentPreflightNotice | undefined
       ],
     };
   }
-  if (args.includes("--remote-agent")) {
+  if (flags.includes("--remote-agent")) {
     return {
       level: "block",
       lines: [
@@ -282,7 +326,7 @@ function agyPreflight(args: readonly string[]): AgentPreflightNotice | undefined
       ],
     };
   }
-  if (args.includes("--remote-control")) {
+  if (flags.includes("--remote-control")) {
     return {
       level: "warn",
       lines: [

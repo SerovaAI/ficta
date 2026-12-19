@@ -18,6 +18,10 @@ describe("resolveTarget", () => {
     expect(upstreamPolicyIssue(cfg, "http://evil.example/v1internal:x")).toMatch(/https/);
     expect(upstreamPolicyIssue(cfg, "https://daily-cloudcode-pa.googleapis.com/v1internal:x")).toBeUndefined();
     expect(upstreamPolicyIssue(cfg, "http://127.0.0.1:9/v1internal:x")).toBeUndefined();
+    // A forced upstream with a base path hides /v1internal in the target; the request path decides.
+    expect(
+      upstreamPolicyIssue(cfg, "https://api.openai.com/proxy/v1internal:loadCodeAssist", { codeAssist: true }),
+    ).toMatch(/another provider/);
     // Nor another provider's traffic (and credentials) to the Code Assist host.
     expect(upstreamPolicyIssue(cfg, "https://daily-cloudcode-pa.googleapis.com/v1/messages")).toMatch(
       /Code Assist host/,

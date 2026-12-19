@@ -415,13 +415,17 @@ const GEMINI_ADAPTER: SseRestoreAdapter = {
     if (geminiHasFunctionCall(data)) return [];
     const fragments: StreamingTextFragment[] = [];
     for (const { index, parts, finished } of geminiCandidates(data)) {
+      // When the candidate finishes in this event, only its last text part per channel (thought or
+      // answer) is final; earlier parts keep reassembling into it, so a surrogate split across two
+      // parts of the finishing event is still joined.
+      const lastPart = new Map<boolean, Record<string, unknown>>();
+      for (const part of parts) if (typeof part.text === "string") lastPart.set(part.thought === true, part);
       for (const part of parts) {
         if (typeof part.text !== "string") continue;
         const thought = part.thought === true;
         fragments.push({
           kind: "text",
-          // The candidate finishes in this event: emit its last text whole rather than holding a tail.
-          final: finished,
+          final: finished && lastPart.get(thought) === part,
           key: `gemini:${String(index)}:${thought ? "thought" : "text"}`,
           value: part.text,
           eventName,

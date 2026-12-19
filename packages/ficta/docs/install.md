@@ -19,7 +19,10 @@ pnpm add -g @serovaai/ficta
 bun install --global @serovaai/ficta
 ```
 
-Then, to avoid relying on muscle memory (`ficta claude` every time), install shell shims once:
+Then, to avoid relying on muscle memory (`ficta claude` every time), install shell shims once.
+Antigravity (`agy`) support is opt-in: to have ficta protect `agy`, set `FICTA_AGY_ENABLED=1` or
+`[agents] agy = true` in `~/.ficta/config.toml` first. Until then no `agy` shim is installed and
+`agy` runs without ficta. If you enable it later, run `ficta install` again.
 
 ```sh
 ficta setup   # configure ~/.ficta/config.toml and optionally install shims
@@ -49,7 +52,7 @@ Then restart your shell and use your normal commands:
 claude
 codex
 pi
-agy
+agy      # only once agy support is enabled
 ```
 
 The installed files are generated from agent-integration plugins:
@@ -59,7 +62,7 @@ The installed files are generated from agent-integration plugins:
 ~/.ficta/bin/claude          -> calls the sibling launcher as: .ficta-launcher claude "$@"
 ~/.ficta/bin/codex           -> calls the sibling launcher as: .ficta-launcher codex "$@"
 ~/.ficta/bin/pi              -> calls the sibling launcher as: .ficta-launcher pi "$@"
-~/.ficta/bin/agy             -> calls the sibling launcher as: .ficta-launcher agy "$@"
+~/.ficta/bin/agy             -> calls the sibling launcher as: .ficta-launcher agy "$@" (agy enabled only)
 ```
 
 ficta intentionally does **not** install `~/.ficta/bin/ficta`, so the `ficta` command remains the

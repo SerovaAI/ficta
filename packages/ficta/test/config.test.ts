@@ -230,6 +230,19 @@ describe("config hardening", () => {
     }
   });
 
+  it("keeps [agents] agy and [upstreams] cloudcode when the config is rewritten", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ficta-config-"));
+    const path = join(dir, "config.toml");
+    try {
+      const values = { FICTA_AGY_ENABLED: "1", FICTA_CLOUDCODE_UPSTREAM: "https://daily-cloudcode-pa.googleapis.com" };
+      writeUserConfig(values, path);
+      expect(readFileSync(path, "utf8")).toContain("[agents]");
+      expect(readUserConfig(path)).toMatchObject(values);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("round-trips the surrogate style as [surrogate] style", () => {
     const dir = mkdtempSync(join(tmpdir(), "ficta-config-"));
     const path = join(dir, "config.toml");

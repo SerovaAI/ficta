@@ -141,6 +141,24 @@ describe("Gemini request redaction", () => {
     }
   });
 
+  it("blocks a case variant of a known entity inside a path in agy's ids", async () => {
+    let calls = 0;
+    const once: DetectorPlugin = {
+      kind: "detector",
+      name: "fixture-once",
+      detectText: () =>
+        ++calls === 1
+          ? [{ name: "org", value: "Copperkite", source: "fixture", kind: "pii" as const, confidence: "high" as const }]
+          : [],
+    };
+    const eng = new ProtectionEngine({ allowEphemeralKey: true, plugins: [once] });
+    const key = "org:gemini-entity";
+    await eng.beginRequest(key).redactBodyDetailed(codeAssistBody("We work at Copperkite"), { path: CC_PATH });
+    const body = JSON.stringify({ project: "p", request: { contents: [], sessionId: "/srv/COPPERKITE/run" } });
+    const { leaks } = await eng.beginRequest(key).redactBodyDetailed(body, { path: CC_PATH });
+    expect(leaks).toBe(1);
+  });
+
   it("still blocks a credential-shaped registered value in agy's ids, inside a path or not", async () => {
     const token = "sk-live-Hq4vT9mZ2cXy81aB";
     const eng = new ProtectionEngine({
@@ -325,6 +343,14 @@ describe("Gemini response restore", () => {
     ]);
     expect(streamedText(out)).toBe(`to ${EMAIL}.`);
     expect(events(out)).toHaveLength(2);
+  });
+
+  it("joins a surrogate split across two text parts of the finishing event", async () => {
+    const { scope, email } = await tokens();
+    const out = await restoreSse(scope, [
+      envelope([{ text: `to ${email.slice(0, 9)}` }, { text: `${email.slice(9)}.` }], { finishReason: "STOP" }),
+    ]);
+    expect(streamedText(out)).toBe(`to ${EMAIL}.`);
   });
 
   it("flushes a held tail at the end of the stream", async () => {

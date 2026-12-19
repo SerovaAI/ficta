@@ -842,7 +842,16 @@ class ProtectionRequestScope implements RequestScope {
     // The string catalog catches exact known surfaces. Re-scan the already-redacted body against
     // logical entity policy as an independent backstop for case/whitespace variants that were not
     // admitted to the catalog because downstream resolution/catalog registration missed them.
-    for (const [surface, owner] of entityPolicyLeakOwners(scannedBody, allClaims, this.vault)) {
+    const entityLeaks = entityPolicyLeakOwners(scannedBody, allClaims, this.vault);
+    // Opaque fields (except `project`, above) get the backstop without the path exception too: a case
+    // variant of an entity inside `/srv/ACME/run` in a sessionId is never rewritten.
+    for (const leaf of opaqueLeaves) {
+      if (projectLeaves.includes(leaf)) continue;
+      for (const [surface, owner] of entityPolicyLeakOwners(JSON.stringify(leaf.text), allClaims, this.vault, false)) {
+        preferOwner(entityLeaks, surface, owner);
+      }
+    }
+    for (const [surface, owner] of entityLeaks) {
       if (!leakValueSet.has(surface)) {
         leakValueSet.add(surface);
         leakValues.push(surface);
@@ -1609,6 +1618,7 @@ function entityPolicyLeakOwners(
   body: string,
   claims: readonly EntityClaim[],
   vault: ScopedVault,
+  preservePaths = true,
 ): Map<string, EntityClaim> {
   const document = bodyDocument(body, { paths: false }); // only leaf texts are needed here
   const owners = new Map<string, EntityClaim>();
@@ -1621,7 +1631,7 @@ function entityPolicyLeakOwners(
   }
   for (const occurrence of occurrences) {
     const leaf = document.leaves[occurrence.leaf];
-    if (!leaf || !vault.isRedactableRange(leaf.text, occurrence.start, occurrence.end)) continue;
+    if (!leaf || !vault.isRedactableRange(leaf.text, occurrence.start, occurrence.end, preservePaths)) continue;
     preferOwner(owners, occurrence.surface, occurrence);
   }
   return owners;

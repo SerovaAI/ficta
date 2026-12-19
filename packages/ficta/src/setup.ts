@@ -183,7 +183,7 @@ export async function runSetup(opts: SetupOptions): Promise<void> {
     note(`${error.message}\nFix the key file or remove surrogate.key_file, then rerun setup.`, "Surrogate key");
   }
 
-  const install = await promptConfirm("Agent shims: install/update claude/codex/pi/agy shims now?", true);
+  const install = await promptConfirm(`Agent shims: install/update ${opts.supportedAgents.join("/")} shims now?`, true);
   if (install) {
     const result = installShims({ agents: opts.supportedAgents, force: false, updateShell: true });
     const lines = [`shim dir: ${result.shimDir}`, `${result.launcher.status} ficta launcher: ${result.launcher.path}`];

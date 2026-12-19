@@ -60,7 +60,8 @@ const CORE_SECTION_ORDER: readonly ConfigSection[] = [
   },
   { path: ["surrogate"], keys: ["key", "key_file", "require_stable_key", "style"] },
   { path: ["runtime"], keys: ["port"] },
-  { path: ["upstreams"], keys: ["anthropic", "openai", "chatgpt", "forced", "allow_custom"] },
+  { path: ["upstreams"], keys: ["anthropic", "openai", "chatgpt", "cloudcode", "forced", "allow_custom"] },
+  { path: ["agents"], keys: ["agy"] },
 ];
 
 function configBindings(): ConfigBinding[] {

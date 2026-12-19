@@ -117,7 +117,7 @@ export function resolveTarget(
 
   // Antigravity's Code Assist RPCs (`/v1internal:<method>`), model calls and housekeeping alike. Checked
   // first: they carry a Google OAuth token, which must never fall through to another provider.
-  if (pathname.startsWith("/v1internal:") || pathname.startsWith("/v1internal/")) {
+  if (isCodeAssistPath(pathname)) {
     return t(cfg.upstreams.cloudcode, pathname, "cloudcode");
   }
 
@@ -148,7 +148,21 @@ export function resolveTarget(
   return t(cfg.upstreams.anthropic, pathname, "anthropic(default)");
 }
 
-export function upstreamPolicyIssue(cfg: Config, target: string): string | undefined {
+/** Antigravity's Code Assist RPCs (`/v1internal:<method>`), which carry a Google OAuth token. */
+export function isCodeAssistPath(pathname: string): boolean {
+  return pathname.startsWith("/v1internal:") || pathname.startsWith("/v1internal/");
+}
+
+/**
+ * `codeAssist` is the classification of the client's own request path. Pass it: the target URL alone
+ * can hide it (a `FICTA_UPSTREAM` base path such as `https://api.openai.com/proxy` moves `/v1internal`
+ * away from the start of the target path).
+ */
+export function upstreamPolicyIssue(
+  cfg: Config,
+  target: string,
+  opts: { codeAssist?: boolean } = {},
+): string | undefined {
   let url: URL;
   try {
     url = new URL(target);
@@ -156,7 +170,7 @@ export function upstreamPolicyIssue(cfg: Config, target: string): string | undef
     return `invalid upstream URL: ${target}`;
   }
 
-  if (url.pathname.startsWith("/v1internal")) {
+  if (opts.codeAssist ?? isCodeAssistPath(url.pathname)) {
     const issue = codeAssistOriginIssue(url);
     if (issue) return issue;
   } else if (url.origin === CODE_ASSIST_ORIGIN && url.pathname.length > 1 && !cfg.allowCustomUpstream) {
@@ -195,14 +209,10 @@ export function configuredUpstreamPolicyIssues(cfg: Config): string[] {
     cfg.upstreams.chatgpt,
     cfg.upstreams.cloudcode,
   ].filter((value): value is string => Boolean(value));
-  const cloudcode = `${cfg.upstreams.cloudcode.replace(/\/+$/, "")}/v1internal:loadCodeAssist`;
-  return [
-    ...new Set(
-      [...bases, cloudcode]
-        .map((base) => upstreamPolicyIssue(cfg, base))
-        .filter((issue): issue is string => Boolean(issue)),
-    ),
-  ];
+  const issues = bases.map((base) => upstreamPolicyIssue(cfg, base));
+  // The Code Assist upstream is checked as Code Assist traffic: it receives agy's Google token.
+  issues.push(upstreamPolicyIssue(cfg, cfg.upstreams.cloudcode, { codeAssist: true }));
+  return [...new Set(issues.filter((issue): issue is string => Boolean(issue)))];
 }
 
 function expandHome(path: string): string {
