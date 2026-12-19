@@ -100,6 +100,18 @@ describe("Gemini request redaction", () => {
     expect(leaks).toBeGreaterThan(0);
   });
 
+  it("treats a thoughtSignature key anywhere but a content part as content", async () => {
+    const scope = engine().beginRequest();
+    const body = codeAssistBody("hello").replace(
+      '"contents":[',
+      `"contents":[{"role":"user","parts":[{"functionResponse":{"name":"t","response":{"thoughtSignature":"${EMAIL}"}}}]},`,
+    );
+    const { body: out } = await scope.redactBodyDetailed(body, { path: CC_PATH });
+    expect(JSON.parse(out).request.contents[0].parts[0].functionResponse.response.thoughtSignature).not.toContain(
+      EMAIL,
+    );
+  });
+
   it("only exempts envelope fields on the Gemini wire", async () => {
     const scope = engine().beginRequest();
     const body = JSON.stringify({ project: EMAIL, messages: [{ role: "user", content: "hi" }] });

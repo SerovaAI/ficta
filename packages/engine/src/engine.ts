@@ -1420,8 +1420,20 @@ const GEMINI_ENVELOPE_FIELDS: ReadonlySet<string> = new Set(["project", "request
 function isGeminiOpaqueLeaf(leaf: BodyLeaf): boolean {
   if (leaf.kind !== "value" || leaf.inJsonText === true) return false;
   const path = leaf.path;
-  if (path[path.length - 1] === "thoughtSignature") return true;
   if (path.length === 1) return typeof path[0] === "string" && GEMINI_ENVELOPE_FIELDS.has(path[0]);
+  // Only where the provider puts signatures, `contents[i].parts[j].thoughtSignature` (inside `request`
+  // for the envelope). A key of that name anywhere else, such as inside a tool result, is content.
+  const parts = path[0] === "request" ? path.slice(1) : path;
+  if (
+    parts.length === 5 &&
+    parts[0] === "contents" &&
+    typeof parts[1] === "number" &&
+    parts[2] === "parts" &&
+    typeof parts[3] === "number" &&
+    parts[4] === "thoughtSignature"
+  ) {
+    return true;
+  }
   if (path[0] !== "request") return false;
   return (path.length === 2 && path[1] === "sessionId") || (path.length === 3 && path[1] === "labels");
 }
