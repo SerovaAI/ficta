@@ -1640,7 +1640,8 @@ function restoreSseRecord(
     try {
       data = JSON.parse(parsed.data);
     } catch {
-      return restoreText(record);
+      // A malformed event ends any reassembly: held pieces must not be joined to a later event's.
+      return flushPendingSseFragments(pending, restoreText) + restoreSseRecordLines(record, restoreText);
     }
   }
 
@@ -1658,7 +1659,7 @@ function restoreSseRecord(
     // events (e.g. openai-responses `response.completed` / `output_item.done`) re-send COMPLETE
     // tool-call arguments here, so the same withhold policy that held back every delta must hold
     // back the replay too — otherwise the final event would hand the sink the real secret anyway.
-    if (data === undefined) return prefix + restoreText(record);
+    if (data === undefined) return prefix + restoreSseRecordLines(record, restoreText);
     return prefix + renderSseRecordRawData(parsed, tool.restoreReplayJson(parsed.data ?? "", data));
   }
 
@@ -1721,6 +1722,28 @@ function restoreSseRecord(
     fragment.setValue(emitted[index] ?? "");
   }
   return prefix + renderSseJsonRecord(parsed, restoredData);
+}
+
+/**
+ * Restore an SSE record that is not JSON, line by line, without breaking its framing. A restored
+ * value with a line break in a `data:` line is split over several `data:` lines, which the client
+ * joins back with `\n`. Any other line is restored only when the result stays on one line.
+ */
+function restoreSseRecordLines(record: string, restoreText: (text: string) => string): string {
+  const eol = record.includes("\r\n") ? "\r\n" : "\n";
+  return record.replace(/^([^\r\n]*)/gm, (line: string) => {
+    if (!line) return line;
+    const data = /^data:( ?)/.exec(line);
+    if (data) {
+      const restored = restoreText(line.slice(data[0].length));
+      return restored
+        .split(/\r\n|\r|\n/)
+        .map((part) => `data:${data[1]}${part}`)
+        .join(eol);
+    }
+    const restored = restoreText(line);
+    return /[\r\n]/.test(restored) ? line : restored;
+  });
 }
 
 function flushPendingSseFragments(
