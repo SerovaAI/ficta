@@ -22,7 +22,7 @@ code bypass the redaction boundary.
   integration should be described as a **PII detector plugin**. Detector coverage is best effort and
   secondary to registry-source exact matching.
 - **Agent-integration plugin** — teaches ficta how to launch a coding agent through the local proxy,
-  such as Claude Code, Codex, or Pi.
+  such as Claude Code, Codex, Pi, or Antigravity.
 - **Registry policy contribution** — optional, safe metadata-only rules declared by the plugin that
   owns a domain. These rules can exclude exact identifiers such as env var names from protection;
   they never contain raw values or arbitrary code. Excluding a name is _un-protection_ — the inverse
@@ -828,6 +828,11 @@ The `builtin-agent-integrations` plugin currently provides:
   URL is the only override Pi reliably honors — its extension `registerProvider({ baseUrl })` patches
   model copies after load and never reaches the request layer. User-defined providers are preserved
   untouched; since they point at their own upstreams, ficta cannot route them.
+- `agy` — opt-in (`optIn`: left out of shims, help, and launches until `FICTA_AGY_ENABLED` is on);
+  launches the Antigravity CLI with `CLOUD_CODE_URL` set to the proxy and `--no-server`
+  (except for `agy acp`, which embeds its server already), so its Code Assist traffic is routed to
+  `FICTA_CLOUDCODE_UPSTREAM`. Its `preflight` refuses invocations that use the shared server or
+  remote agents. See [agy.md](./agy.md).
 
 Shim installation is derived from the registered agent integrations, not a hardcoded command list.
 

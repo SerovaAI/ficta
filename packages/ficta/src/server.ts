@@ -39,7 +39,7 @@ import {
   type RuntimeTraceCaptureOk,
 } from "@serovaai/ficta-protocol";
 import { type Context, Hono } from "hono";
-import { type Config, loadConfig, resolveTarget, upstreamPolicyIssue } from "./config.js";
+import { type Config, isCodeAssistPath, loadConfig, resolveTarget, upstreamPolicyIssue } from "./config.js";
 import { checkSurrogateKey, SurrogateKeyError } from "./user-config.js";
 import { configPosture } from "./config-posture.js";
 import { createFictaControlRouter } from "./control-plane.js";
@@ -871,7 +871,7 @@ function resolveUpstream(
   const { c, url, method, wire, scope, egressEvidence, traceRedactions, traceCapture } = req;
   const { cfg, stats } = req.state;
   const { url: target, note: route } = resolveTarget(cfg, url.pathname, searchToSend, c.req.raw.headers);
-  const upstreamIssue = upstreamPolicyIssue(cfg, target);
+  const upstreamIssue = upstreamPolicyIssue(cfg, target, { codeAssist: isCodeAssistPath(url.pathname) });
   if (!upstreamIssue) return { target, route };
 
   const n = logRequest({

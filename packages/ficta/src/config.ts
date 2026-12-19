@@ -13,8 +13,12 @@ const DEFAULT_UPSTREAMS = {
   openai: "https://api.openai.com",
   // Codex on ChatGPT/OAuth auth talks to the ChatGPT backend, not the API.
   chatgpt: "https://chatgpt.com",
+  // Antigravity (agy) on a Google subscription talks to the Code Assist backend. This is the host agy
+  // itself uses by default; forwarding anywhere else would make proxied traffic differ from agy's own.
+  cloudcode: "https://daily-cloudcode-pa.googleapis.com",
 } as const;
 
+const CODE_ASSIST_ORIGIN = new URL(DEFAULT_UPSTREAMS.cloudcode).origin;
 const DEFAULT_UPSTREAM_ORIGINS = new Set(Object.values(DEFAULT_UPSTREAMS).map((url) => new URL(url).origin));
 const DEFAULT_LOG_MAX_BYTES = 256 * 1024;
 const DEFAULT_LOG_RETAIN_DAYS = 14;
@@ -24,7 +28,7 @@ const DEFAULT_LOG_TRACE_RETAIN_HOURS = 24;
 export interface Config {
   host: string;
   port: number;
-  upstreams: { anthropic: string; openai: string; chatgpt: string };
+  upstreams: { anthropic: string; openai: string; chatgpt: string; cloudcode: string };
   forcedUpstream?: string;
   allowCustomUpstream: boolean;
   logDir: string;
@@ -54,6 +58,7 @@ export function loadConfig(): Config {
       anthropic: process.env.FICTA_ANTHROPIC_UPSTREAM ?? DEFAULT_UPSTREAMS.anthropic,
       openai: process.env.FICTA_OPENAI_UPSTREAM ?? DEFAULT_UPSTREAMS.openai,
       chatgpt: process.env.FICTA_CHATGPT_UPSTREAM ?? DEFAULT_UPSTREAMS.chatgpt,
+      cloudcode: process.env.FICTA_CLOUDCODE_UPSTREAM ?? DEFAULT_UPSTREAMS.cloudcode,
     },
     // Override routing entirely (handy for testing with loopback upstreams).
     forcedUpstream: process.env.FICTA_UPSTREAM,
@@ -110,6 +115,12 @@ export function resolveTarget(
   const t = (base: string, path: string, note: string) => ({ url: base + path + search, note });
   if (cfg.forcedUpstream) return t(cfg.forcedUpstream, pathname, "forced");
 
+  // Antigravity's Code Assist RPCs (`/v1internal:<method>`), model calls and housekeeping alike. Checked
+  // first: they carry a Google OAuth token, which must never fall through to another provider.
+  if (isCodeAssistPath(pathname)) {
+    return t(cfg.upstreams.cloudcode, pathname, "cloudcode");
+  }
+
   const oauth = headers.has("chatgpt-account-id"); // Codex ChatGPT/OAuth
 
   // Already a ChatGPT-backend path (Codex housekeeping) → passthrough to chatgpt.
@@ -137,7 +148,21 @@ export function resolveTarget(
   return t(cfg.upstreams.anthropic, pathname, "anthropic(default)");
 }
 
-export function upstreamPolicyIssue(cfg: Config, target: string): string | undefined {
+/** Antigravity's Code Assist RPCs (`/v1internal:<method>`), which carry a Google OAuth token. */
+export function isCodeAssistPath(pathname: string): boolean {
+  return pathname.startsWith("/v1internal:") || pathname.startsWith("/v1internal/");
+}
+
+/**
+ * `codeAssist` is the classification of the client's own request path. Pass it: the target URL alone
+ * can hide it (a `FICTA_UPSTREAM` base path such as `https://api.openai.com/proxy` moves `/v1internal`
+ * away from the start of the target path).
+ */
+export function upstreamPolicyIssue(
+  cfg: Config,
+  target: string,
+  opts: { codeAssist?: boolean } = {},
+): string | undefined {
   let url: URL;
   try {
     url = new URL(target);
@@ -145,6 +170,14 @@ export function upstreamPolicyIssue(cfg: Config, target: string): string | undef
     return `invalid upstream URL: ${target}`;
   }
 
+  if (opts.codeAssist ?? isCodeAssistPath(url.pathname)) {
+    const issue = codeAssistOriginIssue(url);
+    if (issue) return issue;
+  } else if (url.origin === CODE_ASSIST_ORIGIN && url.pathname.length > 1 && !cfg.allowCustomUpstream) {
+    // The reverse: another provider's request (and credentials) never goes to the Code Assist host by
+    // default. A bare base URL is configuration, checked above for Code Assist calls.
+    return `${url.origin} is the Code Assist host; other provider traffic there needs FICTA_ALLOW_CUSTOM_UPSTREAM=1`;
+  }
   if (DEFAULT_UPSTREAM_ORIGINS.has(url.origin) || isLoopbackHost(url.hostname)) return undefined;
   if (!cfg.allowCustomUpstream) {
     return `custom upstream ${url.origin} requires FICTA_ALLOW_CUSTOM_UPSTREAM=1 before provider auth headers are forwarded`;
@@ -153,13 +186,33 @@ export function upstreamPolicyIssue(cfg: Config, target: string): string | undef
   return undefined;
 }
 
+/**
+ * Code Assist calls carry agy's Google OAuth token, so they only ever go to a Google API host or a
+ * loopback test server: never to another provider's default origin, whichever override
+ * (`FICTA_UPSTREAM`, `FICTA_CLOUDCODE_UPSTREAM`) points there. A non-Google host still needs
+ * FICTA_ALLOW_CUSTOM_UPSTREAM like any custom upstream.
+ */
+function codeAssistOriginIssue(url: URL): string | undefined {
+  if (isLoopbackHost(url.hostname)) return undefined;
+  if (url.protocol !== "https:") return `Code Assist upstream ${url.origin} must use https`;
+  if (DEFAULT_UPSTREAM_ORIGINS.has(url.origin) && !url.hostname.endsWith(".googleapis.com")) {
+    return `Code Assist upstream ${url.origin} is another provider's host; refusing to send a Google token there`;
+  }
+  return undefined;
+}
+
 export function configuredUpstreamPolicyIssues(cfg: Config): string[] {
-  const bases = [cfg.forcedUpstream, cfg.upstreams.anthropic, cfg.upstreams.openai, cfg.upstreams.chatgpt].filter(
-    (value): value is string => Boolean(value),
-  );
-  return [
-    ...new Set(bases.map((base) => upstreamPolicyIssue(cfg, base)).filter((issue): issue is string => Boolean(issue))),
-  ];
+  const bases = [
+    cfg.forcedUpstream,
+    cfg.upstreams.anthropic,
+    cfg.upstreams.openai,
+    cfg.upstreams.chatgpt,
+    cfg.upstreams.cloudcode,
+  ].filter((value): value is string => Boolean(value));
+  const issues = bases.map((base) => upstreamPolicyIssue(cfg, base));
+  // The Code Assist upstream is checked as Code Assist traffic: it receives agy's Google token.
+  issues.push(upstreamPolicyIssue(cfg, cfg.upstreams.cloudcode, { codeAssist: true }));
+  return [...new Set(issues.filter((issue): issue is string => Boolean(issue)))];
 }
 
 function expandHome(path: string): string {

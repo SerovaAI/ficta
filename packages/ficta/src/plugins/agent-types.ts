@@ -54,6 +54,11 @@ export interface AgentIntegration {
   command: string;
   label: string;
   description?: string;
+  /**
+   * Set for an integration the user must turn on: it is left out of shims, help, and launches until
+   * `env` is truthy (from the shell or its config.toml key). `hint` tells the user how to enable it.
+   */
+  optIn?: { env: string; hint: string };
   /** Return true for commands that do not call a model (e.g. --version, package management). */
   shouldBypass?(args: readonly string[]): boolean;
   /** Return true when the invocation is intended for machine-readable output, so diagnostics stay quiet by default. */

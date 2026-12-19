@@ -67,11 +67,12 @@ import {
   stripRestoreMarkers,
   type SurrogateTable,
   Vault,
+  looksLikeCredentialMaterial,
   rawJsonBody,
   visitBodyLeaves,
 } from "./vault.js";
 import { isClaudeCodeUserId } from "./client-identifiers.js";
-import type { Wire } from "./wire.js";
+import { type Wire, wireOf } from "./wire.js";
 import type { VaultStore } from "./vault-store.js";
 import { bufferedRestoreAdapterFor, sseRestoreAdapterFor } from "./wire-restore.js";
 
@@ -598,11 +599,12 @@ class ProtectionRequestScope implements RequestScope {
     await this.persistence?.hydrate();
     const seen = this.seenLeaves;
     const hashes = seen ? document.leaves.map((leaf) => leafHash(leaf.text)) : [];
+    const wire = wireOf(ctx.path ?? "");
     const freshLeaves = (seen ? document.leaves.filter((_, i) => !seen.has(hashes[i] ?? "")) : document.leaves).filter(
-      (leaf) => !isClientIdentifierLeaf(leaf),
+      (leaf) => !isClientIdentifierLeaf(leaf, wire),
     );
     const freshContentLeaves = freshLeaves.filter((leaf) => leaf.kind !== "key");
-    const structuralLeaves = document.leaves.filter((leaf) => !isClientIdentifierLeaf(leaf));
+    const structuralLeaves = document.leaves.filter((leaf) => !isClientIdentifierLeaf(leaf, wire));
     const detection = await this.detectBodyValues(freshContentLeaves, freshLeaves, structuralLeaves, {
       ...detectCtx,
       surface: "body",
@@ -672,7 +674,10 @@ class ProtectionRequestScope implements RequestScope {
     if (allClaims.length > MAX_BODY_ENTITIES) throw new RedactionInvariantError("body entity limit exceeded");
     occurrences.push(
       ...expandEntities(
-        document.leaves.map((leaf) => leaf.text),
+        // Gemini's opaque leaves (envelope ids, thought signatures) are not rewritten at all: a short
+        // value found elsewhere can occur in a base64 signature by chance, and an edited signature or
+        // id breaks the request. A registered value there still fails the leak gate below.
+        document.leaves.map((leaf) => (wire === "gemini" && isGeminiOpaqueLeaf(leaf) ? "" : leaf.text)),
         allClaims,
       ),
     );
@@ -801,19 +806,52 @@ class ProtectionRequestScope implements RequestScope {
       document.leaves.forEach((leaf, i) => {
         const hash = hashes[i];
         // An exempted leaf was never scanned, so its text must not count as screened for later leaves.
-        if (hash !== undefined && !destroyedLeaves.has(leaf.index) && !isClientIdentifierLeaf(leaf)) seen.add(hash);
+        if (hash !== undefined && !destroyedLeaves.has(leaf.index) && !isClientIdentifierLeaf(leaf, wire))
+          seen.add(hash);
       });
     }
 
     const redactedBody = renderBodyDocument(document, replacements);
     this.safeFieldMemo.clear(); // every registration for this request is done; hit labels are checked below
-    const leakValues = this.vault.leakValues(redactedBody);
+    // Opaque Gemini fields (agy's ids, Google's thought signatures) are never rewritten, so the leak
+    // gate is their only protection and it scans them without the path exception. One exception: the
+    // top-level `project` is the account's Google Cloud project ID, which Google issued or already
+    // holds. A registered plain value there (a GOOGLE_CLOUD_PROJECT in the environment) leaks nothing
+    // and would block every request, so only a credential-shaped value blocks it. Every other opaque
+    // field, and the entity-policy backstop, still sees every registered value.
+    const opaqueLeaves = wire === "gemini" ? document.leaves.filter(isGeminiOpaqueLeaf) : [];
+    const projectLeaves = opaqueLeaves.filter((leaf) => leaf.path.length === 1 && leaf.path[0] === "project");
+    const scannedBody =
+      projectLeaves.length === 0
+        ? redactedBody
+        : renderBodyDocument(
+            document,
+            new Map([...replacements, ...projectLeaves.map((leaf) => [leaf.index, ""] as const)]),
+          );
+    const leakValues = this.vault.leakValues(scannedBody);
     const leakValueSet = new Set(leakValues);
+    for (const leaf of opaqueLeaves) {
+      const isProject = projectLeaves.includes(leaf);
+      for (const value of this.vault.leakValues(leaf.text, false)) {
+        if (leakValueSet.has(value) || (isProject && !looksLikeCredentialMaterial(value))) continue;
+        leakValueSet.add(value);
+        leakValues.push(value);
+      }
+    }
     const leakOwners = entityOwners(allClaims);
     // The string catalog catches exact known surfaces. Re-scan the already-redacted body against
     // logical entity policy as an independent backstop for case/whitespace variants that were not
     // admitted to the catalog because downstream resolution/catalog registration missed them.
-    for (const [surface, owner] of entityPolicyLeakOwners(redactedBody, allClaims, this.vault)) {
+    const entityLeaks = entityPolicyLeakOwners(scannedBody, allClaims, this.vault);
+    // Opaque fields (except `project`, above) get the backstop without the path exception too: a case
+    // variant of an entity inside `/srv/ACME/run` in a sessionId is never rewritten.
+    for (const leaf of opaqueLeaves) {
+      if (projectLeaves.includes(leaf)) continue;
+      for (const [surface, owner] of entityPolicyLeakOwners(JSON.stringify(leaf.text), allClaims, this.vault, false)) {
+        preferOwner(entityLeaks, surface, owner);
+      }
+    }
+    for (const [surface, owner] of entityLeaks) {
       if (!leakValueSet.has(surface)) {
         leakValueSet.add(surface);
         leakValues.push(surface);
@@ -1391,10 +1429,46 @@ class ProtectionRequestScope implements RequestScope {
  * CLAUDE_CODE_EXTRA_METADATA, another client's free-form id) is screened as usual, and registered
  * values are replaced there either way, because exact replacement does not depend on detection.
  */
-function isClientIdentifierLeaf(leaf: BodyLeaf): boolean {
+/**
+ * Leaves detectors skip: client identifiers the provider reads and the model never sees, and opaque
+ * provider data. Registered values are still replaced in them (exact matching covers every leaf); only
+ * detection is skipped, so a detector false positive cannot rewrite an id and break the request or make
+ * it stand out to the provider.
+ */
+function isClientIdentifierLeaf(leaf: BodyLeaf, wire: Wire): boolean {
+  if (wire === "gemini" && isGeminiOpaqueLeaf(leaf)) return true;
   if (leaf.kind !== "value" || leaf.inJsonText === true || leaf.path.length !== 2) return false;
   if (leaf.path[0] !== "metadata" || leaf.path[1] !== "user_id") return false;
   return isClaudeCodeUserId(leaf.text);
+}
+
+/** Gemini Code Assist envelope fields (Antigravity) around `request`: routing and client identifiers. */
+const GEMINI_ENVELOPE_FIELDS: ReadonlySet<string> = new Set(["project", "requestId", "requestType", "userAgent"]);
+
+/**
+ * Gemini leaves that are not conversation content: the Code Assist envelope's ids, `request.labels`
+ * and `request.sessionId`, and every `thoughtSignature` (an opaque blob the provider minted and
+ * verifies when it is sent back).
+ */
+function isGeminiOpaqueLeaf(leaf: BodyLeaf): boolean {
+  if (leaf.kind !== "value" || leaf.inJsonText === true) return false;
+  const path = leaf.path;
+  if (path.length === 1) return typeof path[0] === "string" && GEMINI_ENVELOPE_FIELDS.has(path[0]);
+  // Only where the provider puts signatures, `contents[i].parts[j].thoughtSignature` (inside `request`
+  // for the envelope). A key of that name anywhere else, such as inside a tool result, is content.
+  const parts = path[0] === "request" ? path.slice(1) : path;
+  if (
+    parts.length === 5 &&
+    parts[0] === "contents" &&
+    typeof parts[1] === "number" &&
+    parts[2] === "parts" &&
+    typeof parts[3] === "number" &&
+    parts[4] === "thoughtSignature"
+  ) {
+    return true;
+  }
+  if (path[0] !== "request") return false;
+  return (path.length === 2 && path[1] === "sessionId") || (path.length === 3 && path[1] === "labels");
 }
 
 /** A JSON body is read literal by literal from its raw text (see {@link rawJsonBody}). */
@@ -1544,6 +1618,7 @@ function entityPolicyLeakOwners(
   body: string,
   claims: readonly EntityClaim[],
   vault: ScopedVault,
+  preservePaths = true,
 ): Map<string, EntityClaim> {
   const document = bodyDocument(body, { paths: false }); // only leaf texts are needed here
   const owners = new Map<string, EntityClaim>();
@@ -1556,7 +1631,7 @@ function entityPolicyLeakOwners(
   }
   for (const occurrence of occurrences) {
     const leaf = document.leaves[occurrence.leaf];
-    if (!leaf || !vault.isRedactableRange(leaf.text, occurrence.start, occurrence.end)) continue;
+    if (!leaf || !vault.isRedactableRange(leaf.text, occurrence.start, occurrence.end, preservePaths)) continue;
     preferOwner(owners, occurrence.surface, occurrence);
   }
   return owners;

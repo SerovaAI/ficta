@@ -19,7 +19,10 @@ pnpm add -g @serovaai/ficta
 bun install --global @serovaai/ficta
 ```
 
-Then, to avoid relying on muscle memory (`ficta claude` every time), install shell shims once:
+Then, to avoid relying on muscle memory (`ficta claude` every time), install shell shims once.
+Antigravity (`agy`) support is opt-in: to have ficta protect `agy`, set `FICTA_AGY_ENABLED=1` or
+`[agents] agy = true` in `~/.ficta/config.toml` first. Until then no `agy` shim is installed and
+`agy` runs without ficta. If you enable it later, run `ficta install` again.
 
 ```sh
 ficta setup   # configure ~/.ficta/config.toml and optionally install shims
@@ -40,7 +43,7 @@ pnpm add -g /path/to/ficta/packages/ficta
 Before launching an agent, sanity-check registry loading and routing:
 
 ```sh
-ficta doctor claude   # or codex / pi
+ficta doctor claude   # or codex / pi / agy
 ```
 
 Then restart your shell and use your normal commands:
@@ -49,6 +52,7 @@ Then restart your shell and use your normal commands:
 claude
 codex
 pi
+agy      # only once agy support is enabled
 ```
 
 The installed files are generated from agent-integration plugins:
@@ -58,6 +62,7 @@ The installed files are generated from agent-integration plugins:
 ~/.ficta/bin/claude          -> calls the sibling launcher as: .ficta-launcher claude "$@"
 ~/.ficta/bin/codex           -> calls the sibling launcher as: .ficta-launcher codex "$@"
 ~/.ficta/bin/pi              -> calls the sibling launcher as: .ficta-launcher pi "$@"
+~/.ficta/bin/agy             -> calls the sibling launcher as: .ficta-launcher agy "$@" (agy enabled only)
 ```
 
 ficta intentionally does **not** install `~/.ficta/bin/ficta`, so the `ficta` command remains the
@@ -186,9 +191,14 @@ Agent shims are backed by built-in agent-integration plugins:
   auth/settings and swaps in a `models.json` overriding the base URLs of the built-in `anthropic`,
   `openai`, and `openai-codex` providers to the ficta proxy. (A `models.json` base URL is the only
   override Pi reliably honors.) User-defined providers point at their own upstreams and are not routed.
+- `agy` (opt-in: `FICTA_AGY_ENABLED=1` or `[agents] agy = true`; no shim until it is on): sets `CLOUD_CODE_URL` for the Antigravity CLI and adds `--no-server`, so the session's own
+  Code Assist traffic goes through ficta instead of a shared background server. Refuses `--server`,
+  `agentview`, `--remote-agent` and `remote-control start`. agy's telemetry goes to Google directly;
+  turn off **Enable Telemetry** in `/config`. See [agy.md](./agy.md).
 
-Non-model commands such as `--version`, `--help`, and Pi package-management commands (`pi install`,
-`pi update`, etc.) pass through directly to the real agent without starting a proxy.
+Non-model commands such as `--version`, `--help`, Pi package-management commands (`pi install`,
+`pi update`, etc.) and agy account commands (`agy login`, `agy models`, `agy usage`, etc.) pass
+through directly to the real agent without starting a proxy.
 
 ## Empty registry behavior
 
@@ -249,6 +259,7 @@ If you need the real agent without ficta once:
 FICTA_DISABLE=1 claude
 FICTA_DISABLE=1 codex
 FICTA_DISABLE=1 pi
+FICTA_DISABLE=1 agy
 ```
 
 To turn installed shims off globally without uninstalling them:

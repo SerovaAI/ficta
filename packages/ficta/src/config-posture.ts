@@ -71,6 +71,7 @@ export function configPosture(
         anthropic: stripUserinfo(cfg.upstreams.anthropic),
         openai: stripUserinfo(cfg.upstreams.openai),
         chatgpt: stripUserinfo(cfg.upstreams.chatgpt),
+        cloudcode: stripUserinfo(cfg.upstreams.cloudcode),
       },
       forcedUpstream: cfg.forcedUpstream === undefined ? undefined : stripUserinfo(cfg.forcedUpstream),
       allowCustomUpstream: cfg.allowCustomUpstream,

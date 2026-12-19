@@ -32,12 +32,12 @@ npm install -g @serovaai/ficta
 
 ```sh
 ficta setup              # writes ~/.ficta/config.toml; optionally installs shims
-ficta doctor claude      # sanity-check registry loading + routing (or: codex / pi)
+ficta doctor claude      # sanity-check registry loading + routing (or: codex / pi / agy)
 # restart your shell if setup installed shims
 claude                   # now runs through ficta
 ```
 
-Without shims, launch explicitly: `ficta claude` (or `ficta codex` / `ficta pi`). Non-model commands
+Without shims, launch explicitly: `ficta claude` (or `ficta codex` / `ficta pi` / `ficta agy`). Non-model commands
 like `--help` / `--version` pass straight through without starting a proxy. Shim details are in
 [`docs/install.md`](./docs/install.md).
 
@@ -211,7 +211,7 @@ original values in the response; models can otherwise truncate or editorialize o
 ```sh
 ficta setup        # configure registry sources and optional shims
 ficta doctor       # check registry loading and agent routing
-ficta install      # install transparent claude/codex/pi shims
+ficta install      # install transparent claude/codex/pi/agy shims
 ficta uninstall    # remove ficta-owned shims
 ficta disable      # globally bypass installed shims without uninstalling
 ficta enable       # re-enable installed shims globally
@@ -225,6 +225,7 @@ ficta claude       # launch an agent through ficta without shims
 | Claude Code | Verified | Anthropic base-URL routing. Point the anthropic route at a local proxy to run alt models — see [`docs/anthropic-upstream-proxy.md`](./docs/anthropic-upstream-proxy.md). |
 | Codex       | Verified | API-key and ChatGPT/OAuth flows — see [`docs/codex-oauth-intercept.md`](./docs/codex-oauth-intercept.md).                                                                |
 | Pi          | Verified | Built-in `anthropic`/`openai`/`openai-codex` providers via ephemeral `PI_CODING_AGENT_DIR` + `models.json` base-URL override.                                            |
+| Antigravity | Verified | Opt-in (`FICTA_AGY_ENABLED=1`). `agy` on a Google subscription via `CLOUD_CODE_URL` and an embedded server — see [`docs/agy.md`](./docs/agy.md).                         |
 
 Only CLI agents that route **all** model traffic through the proxy are supported. IDE clients such as
 Cursor are not — their agentic features bypass a custom base URL. See the
@@ -238,6 +239,7 @@ Cursor are not — their agentic features bypass a custom base URL. See the
 - [`docs/control-plane.md`](./docs/control-plane.md) — language-neutral frontend integration and conformance contract
 - [`docs/plugins.md#built-in-detector-plugin-pii`](./docs/plugins.md#built-in-detector-plugin-pii) — PII detector surfaces, backends, and failure policy
 - [`docs/codex-oauth-intercept.md`](./docs/codex-oauth-intercept.md) — Codex ChatGPT/OAuth routing
+- [`docs/agy.md`](./docs/agy.md) — Antigravity CLI routing, refusals, and what goes to Google directly
 - [`docs/anthropic-upstream-proxy.md`](./docs/anthropic-upstream-proxy.md) — route `ficta claude` through a local Anthropic-compatible proxy to run alt models (e.g. sol via CLIProxyAPI)
 - [`docs/benchmarks.md`](./docs/benchmarks.md) — performance notes
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) · [`SECURITY.md`](./SECURITY.md)

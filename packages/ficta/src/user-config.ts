@@ -43,6 +43,8 @@ const CORE_CONFIG_BINDINGS: readonly ConfigBinding[] = [
   { env: "FICTA_ANTHROPIC_UPSTREAM", path: ["upstreams", "anthropic"], kind: "string" },
   { env: "FICTA_OPENAI_UPSTREAM", path: ["upstreams", "openai"], kind: "string" },
   { env: "FICTA_CHATGPT_UPSTREAM", path: ["upstreams", "chatgpt"], kind: "string" },
+  { env: "FICTA_CLOUDCODE_UPSTREAM", path: ["upstreams", "cloudcode"], kind: "string" },
+  { env: "FICTA_AGY_ENABLED", path: ["agents", "agy"], kind: "boolean" },
   { env: "FICTA_UPSTREAM", path: ["upstreams", "forced"], kind: "string" },
   { env: "FICTA_ALLOW_CUSTOM_UPSTREAM", path: ["upstreams", "allow_custom"], kind: "boolean" },
 ];
@@ -58,7 +60,8 @@ const CORE_SECTION_ORDER: readonly ConfigSection[] = [
   },
   { path: ["surrogate"], keys: ["key", "key_file", "require_stable_key", "style"] },
   { path: ["runtime"], keys: ["port"] },
-  { path: ["upstreams"], keys: ["anthropic", "openai", "chatgpt", "forced", "allow_custom"] },
+  { path: ["upstreams"], keys: ["anthropic", "openai", "chatgpt", "cloudcode", "forced", "allow_custom"] },
+  { path: ["agents"], keys: ["agy"] },
 ];
 
 function configBindings(): ConfigBinding[] {

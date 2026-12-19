@@ -1,6 +1,6 @@
 // ficta <agent> [args...]
 // Starts an ephemeral redaction proxy and launches the agent pointed at it.
-// `ficta install` adds shell shims so users can keep typing `claude` / `codex` / `pi`.
+// `ficta install` adds shell shims so users can keep typing `claude` / `codex` / `pi` / `agy`.
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -16,6 +16,8 @@ import { defaultShimDir, findExecutable, installShims, uninstallShims } from "./
 import { levelEnabled, parseLogLevel } from "./log-level.js";
 import {
   agentCommands,
+  allAgentCommands,
+  allAgentIntegrations,
   findAgentIntegration,
   piiFailClosed,
   resolveAgentPiiEnabled,
@@ -117,7 +119,7 @@ if (command === "install") {
 }
 
 if (command === "uninstall") {
-  const result = uninstallShims({ agents: supportedAgents, updateShell: !args.includes("--no-shell") });
+  const result = uninstallShims({ agents: allAgentCommands(), updateShell: !args.includes("--no-shell") });
   for (const shim of result.shims) {
     if (shim.status === "removed") process.stderr.write(`✓ removed ${shim.agent} shim: ${shim.path}\n`);
     else if (shim.status === "missing") process.stderr.write(`- missing ${shim.agent} shim: ${shim.path}\n`);
@@ -181,8 +183,25 @@ if (command === "review") {
   process.exit(0);
 }
 
-const agent = findAgentIntegration(command);
-if (!agent) printHelp(2);
+const explicitBypass = process.env.FICTA_DISABLE === "1" || isGloballyDisabled();
+// A bypass runs the real agent without ficta, so it works for an opt-in agent that is off too (a
+// shim left from when it was on must still honour FICTA_DISABLE=1).
+const agent =
+  findAgentIntegration(command) ??
+  (explicitBypass ? allAgentIntegrations().find((candidate) => candidate.command === command) : undefined);
+if (!agent) {
+  const optIn = allAgentIntegrations().find((candidate) => candidate.command === command)?.optIn;
+  if (optIn) {
+    // An opt-in agent that is off. A shim may still call here (installed while it was on): refuse
+    // rather than run the agent unprotected, and say how to turn it on or remove the shim.
+    process.stderr.write(
+      `ficta: ${command} support is opt-in and not enabled. To enable it, ${optIn.hint}.\n` +
+        `  To run ${command} without ficta: FICTA_DISABLE=1 ${command}. To remove its shim: ficta uninstall\n`,
+    );
+    process.exit(2);
+  }
+  printHelp(2);
+}
 const { rest, allowEmpty, verbose } = extractFictaFlags(args.slice(1));
 
 // Escape hatch for installed shims: run the real agent without starting ficta.
