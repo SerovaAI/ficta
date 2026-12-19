@@ -105,7 +105,7 @@ import {
 } from "./proxy-config-edit.js";
 import { decodeRequestBody, MAX_ENCODED_BYTES, RequestBodyDecodeError } from "./request-encoding.js";
 import { formatUpstreamError, upstreamErrorDiagnostic } from "./upstream-error.js";
-import { fetchUpstream } from "./upstream-fetch.js";
+import { fetchUpstream, upstreamAcceptEncoding } from "./upstream-fetch.js";
 
 export interface ProxyHandle {
   port: number;
@@ -922,7 +922,10 @@ function upstreamRequestHeaders(inbound: Headers): Headers {
   for (const name of [...HOP_BY_HOP_HEADERS, ...named]) if (name) headers.delete(name);
   headers.delete("host");
   headers.delete("content-length");
-  headers.delete("accept-encoding");
+  // Keep the agent's own accept-encoding, limited to codings the proxy can decode for restore.
+  const acceptEncoding = upstreamAcceptEncoding(headers.get("accept-encoding"));
+  if (acceptEncoding) headers.set("accept-encoding", acceptEncoding);
+  else headers.delete("accept-encoding");
   // Every x-ficta-* header is internal control metadata (scope routing, egress audit, trace
   // capture, restore highlighting, protection tickets, retired selectors) — sweep the whole
   // prefix so no current or future control header can ever reach the upstream vendor.

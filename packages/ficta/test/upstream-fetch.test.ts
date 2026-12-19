@@ -1,7 +1,13 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { type AddressInfo, createServer as createTcpServer } from "node:net";
+import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
-import { fetchUpstream, isConnectPhaseFailure, type UpstreamRequestInit } from "../src/upstream-fetch.js";
+import {
+  fetchUpstream,
+  isConnectPhaseFailure,
+  type UpstreamRequestInit,
+  upstreamAcceptEncoding,
+} from "../src/upstream-fetch.js";
 
 const init: UpstreamRequestInit = { method: "POST", headers: new Headers(), body: "{}" };
 
@@ -134,4 +140,124 @@ describe("fetchUpstream", () => {
       server.close();
     }
   });
+
+  it("sends only the agent's headers: nothing added the way fetch adds accept, accept-language and sec-fetch-mode", async () => {
+    await withServer(
+      (req, res) => res.end(JSON.stringify(req.rawHeaders)),
+      async (base) => {
+        const response = await fetchUpstream(`${base}/v1internal:streamGenerateContent?alt=sse`, {
+          method: "POST",
+          headers: new Headers({ "user-agent": "antigravity/cli/1.6.1", authorization: "Bearer t" }),
+          body: "{}",
+        });
+        const raw = (await response.json()) as string[];
+        const names = raw.filter((_, i) => i % 2 === 0).map((name) => name.toLowerCase());
+        expect(names.sort()).toEqual(["authorization", "connection", "content-length", "host", "user-agent"]);
+      },
+    );
+  });
+
+  it("decodes compressed responses as fetch did, error bodies and raw DEFLATE included", async () => {
+    const encoders: Record<string, (text: string) => Buffer> = {
+      gzip: (text) => gzipSync(text),
+      deflate: (text) => deflateSync(text),
+      "raw-deflate": (text) => deflateRawSync(text),
+    };
+    await withServer(
+      (req, res) => {
+        const [, kind = "", status = "200"] = req.url?.split("/") ?? [];
+        res.writeHead(Number(status), {
+          "content-type": "application/json",
+          "content-encoding": kind === "raw-deflate" ? "deflate" : kind,
+        });
+        res.end(encoders[kind]?.(JSON.stringify({ kind, status })));
+      },
+      async (base) => {
+        for (const kind of Object.keys(encoders)) {
+          for (const status of ["200", "429"]) {
+            const response = await fetchUpstream(`${base}/${kind}/${status}`, init);
+            expect(response.headers.get("content-encoding")).toBeNull();
+            expect(await response.json()).toEqual({ kind, status });
+          }
+        }
+      },
+    );
+  });
+
+  it("keeps what arrived of a truncated gzip body, as fetch did", async () => {
+    const full = gzipSync(JSON.stringify({ text: "x".repeat(2000) }));
+    await withServer(
+      (_req, res) => {
+        res.writeHead(200, { "content-encoding": "gzip" });
+        res.end(full.subarray(0, full.length - 8));
+      },
+      async (base) => {
+        const text = await (await fetchUpstream(base, init)).text();
+        expect(text.startsWith('{"text":"xxx')).toBe(true);
+      },
+    );
+  });
+
+  it("fails rather than relay a redirect once the hop limit is used up", async () => {
+    let hops = 0;
+    await withServer(
+      (_req, res) => {
+        hops += 1;
+        res.writeHead(307, { location: `/hop${hops}` });
+        res.end();
+      },
+      async (base) => {
+        await expect(fetchUpstream(`${base}/start`, init)).rejects.toThrow(/redirect/i);
+      },
+    );
+  });
+
+  it("follows a redirect inside the proxy, dropping credentials on a cross-origin hop", async () => {
+    await withServer(
+      (req, res) => res.end(JSON.stringify({ auth: req.headers.authorization ?? null, body: "" })),
+      async (other) => {
+        await withServer(
+          (req, res) => {
+            const location = req.url === "/same" ? "/final" : `${other}/final`;
+            if (req.url === "/final") {
+              res.end(JSON.stringify({ auth: req.headers.authorization ?? null }));
+              return;
+            }
+            res.writeHead(307, { location });
+            res.end();
+          },
+          async (base) => {
+            const send = (path: string) =>
+              fetchUpstream(`${base}${path}`, { ...init, headers: new Headers({ authorization: "Bearer t" }) });
+            expect(await (await send("/same")).json()).toEqual({ auth: "Bearer t" });
+            expect(await (await send("/cross")).json()).toMatchObject({ auth: null });
+          },
+        );
+      },
+    );
+  });
 });
+
+describe("upstreamAcceptEncoding", () => {
+  it("keeps the agent's codings the proxy can decode, and drops the rest", () => {
+    expect(upstreamAcceptEncoding("gzip")).toBe("gzip");
+    expect(upstreamAcceptEncoding("gzip, deflate, br, zstd")).toBe("gzip, deflate, br, zstd");
+    expect(upstreamAcceptEncoding("gzip;q=1.0, compress, *;q=0.1")).toBe("gzip;q=1.0");
+    expect(upstreamAcceptEncoding("compress")).toBeUndefined();
+    expect(upstreamAcceptEncoding(null)).toBeUndefined();
+  });
+});
+
+async function withServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+  run: (base: string) => Promise<void>,
+): Promise<void> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
