@@ -17,13 +17,15 @@
  * Requests go out through undici's `request`, not `fetch`: the Fetch standard makes `fetch` add
  * `accept`, `accept-language`, `sec-fetch-mode` and its own `accept-encoding` to every request,
  * which the agents themselves do not send and which mark the traffic as Node. `request` sends only
- * the headers it is given. The two things `fetch` did besides are kept as interceptors: redirects
- * are followed inside the proxy (so the agent never resends its unredacted body to a `Location`
- * outside it; credentials are dropped on a cross-origin hop), and compressed responses are decoded
- * so they can be restored.
+ * the headers it is given. The two things `fetch` did besides are kept: redirects are followed
+ * inside the proxy (so the agent never resends its unredacted body to a `Location` outside it;
+ * credentials are dropped on a cross-origin hop, and running out of hops is an error, never a
+ * relayed redirect), and compressed responses are decoded as leniently as `fetch` decodes them, so
+ * they can be restored.
  */
-import { Readable } from "node:stream";
+import { pipeline, Readable, Transform } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import zlib from "node:zlib";
 import { Agent, type Dispatcher, interceptors, request } from "undici";
 import { log } from "./logger.js";
 
@@ -45,7 +47,7 @@ const CONNECT_PHASE_CODES = new Set([
 /** fetch's redirect limit. */
 const MAX_REDIRECTIONS = 20;
 
-/** Content codings the decompress interceptor decodes; the only ones the proxy asks upstreams for. */
+/** Content codings {@link decoderFor} decodes; the only ones the proxy asks upstreams for. */
 const DECODABLE_CODINGS = new Set(["gzip", "x-gzip", "deflate", "br", "zstd", "identity"]);
 
 /** Statuses whose response must have no body (a web `Response` refuses one). */
@@ -61,12 +63,55 @@ function upstreamDispatcher(): Dispatcher {
       autoSelectFamilyAttemptTimeout: AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS,
       timeout: CONNECT_TIMEOUT_MS,
     },
-  }).compose(
-    interceptors.redirect({ maxRedirections: MAX_REDIRECTIONS }),
-    // Error bodies are decoded too: they are logged and relayed to the agent as text.
-    interceptors.decompress({ skipErrorResponses: false }),
-  );
+  }).compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTIONS, throwOnMaxRedirect: true }));
   return dispatcher;
+}
+
+/** fetch's limit on stacked content codings. */
+const MAX_CONTENT_CODINGS = 5;
+
+/**
+ * A decoder for one content coding, with fetch's leniency: `Z_SYNC_FLUSH` so a truncated stream
+ * still yields what arrived, and `deflate` accepting raw DEFLATE as well as the zlib wrapper.
+ */
+function decoderFor(coding: string): Transform | undefined {
+  const sync = { flush: zlib.constants.Z_SYNC_FLUSH, finishFlush: zlib.constants.Z_SYNC_FLUSH };
+  switch (coding) {
+    case "gzip":
+    case "x-gzip":
+      return zlib.createGunzip(sync);
+    case "deflate":
+      return inflateEitherFormat(sync);
+    case "br":
+      return zlib.createBrotliDecompress({
+        flush: zlib.constants.BROTLI_OPERATION_FLUSH,
+        finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH,
+      });
+    case "zstd":
+      return zlib.createZstdDecompress({ params: { [zlib.constants.ZSTD_d_windowLogMax]: 23 } });
+    default:
+      return undefined;
+  }
+}
+
+/** Inflate zlib-wrapped or raw DEFLATE, chosen from the first byte (a zlib header's low nibble is 8). */
+function inflateEitherFormat(options: zlib.ZlibOptions): Transform {
+  let inner: zlib.Inflate | zlib.InflateRaw | undefined;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      if (!inner) {
+        inner = (chunk[0]! & 0x0f) === 0x08 ? zlib.createInflate(options) : zlib.createInflateRaw(options);
+        inner.on("data", (data: Buffer) => this.push(data));
+        inner.on("error", (err) => this.destroy(err));
+      }
+      inner.write(chunk, () => callback());
+    },
+    flush(callback) {
+      if (!inner) return callback();
+      inner.once("end", () => callback());
+      inner.end();
+    },
+  });
 }
 
 /**
@@ -109,8 +154,27 @@ const defaultFetch: FetchImpl = async (target, init) => {
     res.body.resume();
     return new Response(null, { status: res.statusCode, headers });
   }
-  return new Response(Readable.toWeb(res.body) as ReadableStream<Uint8Array>, { status: res.statusCode, headers });
+  const body = decodeBody(res.body, headers);
+  return new Response(Readable.toWeb(body) as ReadableStream<Uint8Array>, { status: res.statusCode, headers });
 };
+
+/**
+ * Undo the response's content codings, as fetch does, error bodies included (they are logged and
+ * relayed to the agent as text). A coding the proxy cannot decode leaves the body as it came, with
+ * its `content-encoding` kept.
+ */
+function decodeBody(body: Readable, headers: Headers): Readable {
+  const codings = (headers.get("content-encoding") ?? "")
+    .split(",")
+    .map((coding) => coding.trim().toLowerCase())
+    .filter((coding) => coding && coding !== "identity");
+  if (codings.length === 0 || codings.length > MAX_CONTENT_CODINGS) return body;
+  const decoders = codings.reverse().map(decoderFor);
+  if (decoders.some((decoder) => decoder === undefined)) return body;
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  return pipeline([body, ...(decoders as Transform[])], () => {}) as unknown as Readable;
+}
 
 /**
  * Forward a request upstream. A connect-phase failure is retried once: nothing has reached the

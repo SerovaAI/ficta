@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { type AddressInfo, createServer as createTcpServer } from "node:net";
-import { gzipSync } from "node:zlib";
+import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import {
   fetchUpstream,
@@ -157,24 +157,57 @@ describe("fetchUpstream", () => {
     );
   });
 
-  it("decodes a compressed response, error bodies included", async () => {
+  it("decodes compressed responses as fetch did, error bodies and raw DEFLATE included", async () => {
+    const encoders: Record<string, (text: string) => Buffer> = {
+      gzip: (text) => gzipSync(text),
+      deflate: (text) => deflateSync(text),
+      "raw-deflate": (text) => deflateRawSync(text),
+    };
     await withServer(
       (req, res) => {
-        res.writeHead(req.url === "/err" ? 429 : 200, {
+        const [, kind = "", status = "200"] = req.url?.split("/") ?? [];
+        res.writeHead(Number(status), {
           "content-type": "application/json",
-          "content-encoding": "gzip",
+          "content-encoding": kind === "raw-deflate" ? "deflate" : kind,
         });
-        res.end(gzipSync(JSON.stringify({ ok: req.url })));
+        res.end(encoders[kind]?.(JSON.stringify({ kind, status })));
       },
       async (base) => {
-        for (const path of ["/ok", "/err"]) {
-          const response = await fetchUpstream(`${base}${path}`, {
-            ...init,
-            headers: new Headers({ "accept-encoding": "gzip" }),
-          });
-          expect(response.headers.get("content-encoding")).toBeNull();
-          expect(await response.json()).toEqual({ ok: path });
+        for (const kind of Object.keys(encoders)) {
+          for (const status of ["200", "429"]) {
+            const response = await fetchUpstream(`${base}/${kind}/${status}`, init);
+            expect(response.headers.get("content-encoding")).toBeNull();
+            expect(await response.json()).toEqual({ kind, status });
+          }
         }
+      },
+    );
+  });
+
+  it("keeps what arrived of a truncated gzip body, as fetch did", async () => {
+    const full = gzipSync(JSON.stringify({ text: "x".repeat(2000) }));
+    await withServer(
+      (_req, res) => {
+        res.writeHead(200, { "content-encoding": "gzip" });
+        res.end(full.subarray(0, full.length - 8));
+      },
+      async (base) => {
+        const text = await (await fetchUpstream(base, init)).text();
+        expect(text.startsWith('{"text":"xxx')).toBe(true);
+      },
+    );
+  });
+
+  it("fails rather than relay a redirect once the hop limit is used up", async () => {
+    let hops = 0;
+    await withServer(
+      (_req, res) => {
+        hops += 1;
+        res.writeHead(307, { location: `/hop${hops}` });
+        res.end();
+      },
+      async (base) => {
+        await expect(fetchUpstream(`${base}/start`, init)).rejects.toThrow(/redirect/i);
       },
     );
   });
